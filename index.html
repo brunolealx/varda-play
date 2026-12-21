@@ -1,0 +1,334 @@
+<!doctype html><html lang="pt-BR"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><title>Cinzas de Varda</title>
+<style>*{margin:0;touch-action:none;user-select:none}body{background:#091119;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas></canvas><script>
+'use strict';
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d'),M=Math,{sin,cos,hypot,abs,floor}=M;
+let c=ctx,W,H,clock=0,state='intro',keys={},stick,press={},audio,hero,actors,objects,blocks,fx,flag,notice,ttl,shake,score;
+const gold='#ffce7e',white='#f4edd9',teal='#78f4db',ink='#09121d',red='#ff7054';
+function resize(){
+ const scale=M.min(innerWidth/860,innerHeight/475),ratio=M.min(2,devicePixelRatio*scale);
+ W=innerWidth/scale;H=innerHeight/scale;canvas.width=W*ratio;canvas.height=H*ratio;ctx.setTransform(ratio,0,0,ratio,0,0)
+}
+onresize=resize;resize();
+function poly(color,...p){c.fillStyle=color;c.beginPath();c.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)c.lineTo(p[i],p[i+1]);c.closePath();c.fill()}
+function oval(x,y,w,h,color){c.fillStyle=color;c.beginPath();c.ellipse(x,y,w,h,0,0,7);c.fill()}
+function box(x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h)}
+function line(x,y,X,Y,color,w=2){c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.stroke()}
+function label(s,x,y,size,color=white,align='center',font='sans-serif'){
+ c.font='bold '+size+'px '+font;c.textAlign=align;c.fillStyle=color;c.fillText(s,x,y)
+}
+function glow(x,y,r,col){let g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,col);g.addColorStop(1,'transparent');oval(x,y,r,r,g)}
+function ring(x,y,r,color,w=2,end=2*M.PI){c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.arc(x,y,r,-M.PI/2,end-M.PI/2);c.stroke()}
+function sound(f,d=.12,last=60,type='triangle'){
+ if(!audio)return;let a=audio,o=a.createOscillator(),g=a.createGain(),t=a.currentTime;
+ o.type=type;o.frequency.value=f;o.frequency.exponentialRampToValueAtTime(last,t+d);g.gain.value=.13;g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(a.destination);o.start();o.stop(t+d)
+}
+let seed=43;function rnd(){seed=seed*16807%2147483647;return seed/2147483647}
+const pos=(x,y)=>({x,y}),dist=(a,b)=>hypot(a.x-b.x,a.y-b.y),id=(x,y)=>M.round(x)+100*M.round(y);
+function say(s){notice=s;ttl=2.6}
+function spawn(x,y,kind,solid=false){
+ const a={x,y,kind};objects.push(a);if(solid)blocks.set(id(x,y),a);return a
+}
+function enemy(x,y,boss=false){
+ const life=boss?135:70;actors.push({x,y,boss,hp:life,max:life,cd:0,hit:0,face:1,wind:0,home:pos(x,y)})
+}
+function reset(){
+ seed=24;objects=[];blocks=new Map;actors=[];fx=[];flag={};score=ttl=shake=0;
+ hero={x:16,y:26,hp:100,face:1,cd:0,dash:0,rest:0,hit:0,inv:0,combo:0,dx:.707,dy:-.707};
+ // Muralha, celas abertas e pátio central
+ for(let i=12;i<=32;i++){
+  for(let [x,y] of [[i,12],[i,32],...(i>12&&i<32?[[12,i],[32,i]]:[])]){
+   spawn(x,y,y===12&&x===24?'gate':x===32&&y===26?'rope':'wall',true)
+  }
+ }
+ for(let i=13;i<32;i++){
+  if(i!==16&&i!==22&&i!==28)spawn(i,23,'bars',true);
+  if(i>23&&i<30)for(let x of [19,25])spawn(x,i,'wall',true)
+ }
+ for(let [x,y] of [[14,17],[15,17],[16,17],[17,17],[21,18],[22,18],[23,18],[27,18],[28,18],[29,18],[30,18],[23,27],[28,29],[15,29]])spawn(x,y,'crate',true);
+ for(let [x,y] of [[14,24],[18,22],[21,24],[27,22],[30,25],[23,13],[25,13],[14,14],[29,16],[18,19],[26,19],[20,29],[24,7],[37,23]])spawn(x,y,'torch',true);
+ spawn(29,15,'key');spawn(14,27,'heal');spawn(20,15,'heal');spawn(29,28,'heal');spawn(23,8,'heal');
+ enemy(18,20);enemy(25,20);enemy(28,15,true);enemy(28,26);enemy(21,14);
+ // Vale contínuo com estradas livres
+ for(let x=0;x<=44;x++)for(let y=0;y<=44;y++){
+  if(x===0||y===0||x===44||y===44)spawn(x,y,'pine',true);
+  else if((x<10||x>34||y<10||y>34)&&abs(x-24)>2&&abs(y-26)>2&&abs(y-6)>2&&abs(x-38)>2&&rnd()<.24)spawn(x,y,'pine',true)
+ }
+ for(let [x,y] of [[6,6],[38,6],[38,38]])spawn(x,y,'rune');
+ enemy(8,6);enemy(36,7);enemy(38,36,true);enemy(22,5);enemy(37,26);
+ keys={};stick=null;press={}
+}
+reset();
+function free(x,y,r=.29){
+ for(let u of [-r,r])for(let v of [-r,r])if(blocks.has(id(x+u,y+v)))return false;
+ return x>0&&x<44&&y>0&&y<44
+}
+function clear(a,b){let n=M.ceil(dist(a,b)*5);for(let i=1;i<n;i++)if(blocks.has(id(a.x+(b.x-a.x)*i/n,a.y+(b.y-a.y)*i/n)))return false;return true}
+function move(a,x,y){
+ let n=M.ceil(hypot(x,y)/.15);
+ for(let i=0;i<n;i++){if(free(a.x+x/n,a.y))a.x+=x/n;if(free(a.x,a.y+y/n))a.y+=y/n}
+ if(abs(x-y)>.001)a.face=M.sign(x-y)
+}
+function burst(a,col){for(let i=0;i<10;i++)fx.push({...pos(a.x,a.y),vx:(rnd()-.5)*145,vy:-rnd()*123,t:.36,col})}
+function cut(){
+ let h=hero;h.combo=h.cd>-.42?(h.combo+1)%3:0;h.cd=h.combo===2?.47:.29;h.swing=.21;
+ let targets=actors.filter(a=>a.hp>0&&dist(a,h)<1.68&&clear(a,h)).sort((a,b)=>dist(a,h)-dist(b,h));
+ sound(680,.1,65,'sawtooth');
+ if(targets.length)h.face=targets[0].x-targets[0].y>h.x-h.y?1:-1;
+ for(let a of targets.slice(0,h.combo===2?4:1)){
+  a.hp-=h.combo===2?46:26;a.hit=.14;shake=3;burst(a,gold);sound(155);
+  if(a.hp<=0){score++;h.hp=M.min(100,h.hp+8);a.wind=0}
+ }
+ for(let a of objects)if(!a.gone&&a.kind==='rope'&&dist(a,h)<1.7){a.gone=true;blocks.delete(id(a.x,a.y));flag.rope=true;burst(a,gold);say('Cordas cortadas • Passe pela abertura')}
+}
+function update(dt){
+ const h=hero;ttl-=dt;shake=M.max(0,shake-dt*30);
+ let u=stick?stick.u:0,v=stick?stick.v:0;
+ u+=+(keys.KeyD||keys.ArrowRight||0)-(keys.KeyA||keys.ArrowLeft||0);v+=+(keys.KeyS||keys.ArrowDown||0)-(keys.KeyW||keys.ArrowUp||0);
+ let len=hypot(u,v);h.walk=len>.13;
+ if(h.walk){h.dx=(u+v)/(len*1.4142);h.dy=(v-u)/(len*1.4142)}
+ for(let k of ['cd','dash','rest','hit','inv','swing'])h[k]=(h[k]||0)-dt;
+ if((keys.ShiftLeft||keys.KeyE||Object.values(press).includes('dash'))&&h.rest<=0){h.dash=.16;h.rest=1.15;h.inv=.32;sound(300,.22)}
+ let speed=h.dash>0?15:h.walk?4.45:0;move(h,h.dx*speed*dt,h.dy*speed*dt);
+ if((keys.Space||Object.values(press).includes('cut'))&&h.cd<=0)cut();
+ for(let a of actors){
+  if(a.hp<=0)continue;
+  a.cd-=dt;a.hit-=dt;a.walk=false;let d=dist(a,h);
+  if(a.wind>0){
+   a.wind-=dt;
+   if(a.wind<=0){
+    a.cd=1.12;
+    if(d<1.55&&clear(a,h)&&h.inv<=0){h.hp-=a.boss?25:15;h.inv=.48;h.hit=.22;shake=8;sound(95,.28,26,'square');burst(h,red)}
+   }
+  }else if(d<5.4&&clear(a,h)){
+   if(d<1.16&&a.cd<=0){a.wind=a.boss?.61:.53;sound(110,.22,185)}
+   else if(d>1&&a.hit<=0){a.walk=true;move(a,(h.x-a.x)*dt*2/d,(h.y-a.y)*dt*2/d)}
+  }
+ }
+ if(h.hp<=0){state='dead';return}
+ for(let a of objects){
+  if(a.gone||dist(h,a)>1.15)continue;
+  if(a.kind==='heal'&&h.hp<100){h.hp=M.min(100,h.hp+38);say('Bálsamo • Vida recuperada')}
+  else if(a.kind==='key'){flag.key=true;say('Chave de ferro • Vá ao portão')}
+  else if(a.kind==='gate'&&flag.key){blocks.delete(id(a.x,a.y));flag.gate=true;say('Portão aberto')}
+  else if(a.kind==='rune'&&flag.out){flag.runes++;say('Selo recuperado  '+flag.runes+' / 3');if(flag.runes===3)state='won'}
+  else continue;
+  a.gone=true;burst(a,teal);sound(420,.32,940)
+ }
+ if(!flag.out&&(h.y<11.45||h.x>32.55)){flag.out=true;flag.runes=0;say('Você escapou!  •  Vale dos Exilados');sound(220,.7,880)}
+ for(let f of fx)f.t-=dt;fx=fx.filter(f=>f.t>0)
+}
+// Projeção isométrica e texturas de pedra, terra e musgo em cache
+const tiles=[];
+for(let i=0;i<36;i++){
+ let t=document.createElement('canvas');t.width=100;t.height=52;c=t.getContext('2d');c.translate(50,26);
+ let stone=i<12,road=i>=24;
+ poly(stone?'#202934':'#203c39',-49,0,0,-25,49,0,0,25);
+ poly(stone?['#465260','#4d5864','#424f5c','#505965'][i%4]:road?'#55534b':['#314c44','#2d4840','#344c44'][i%3],-48,0,0,-24,48,0,0,24);
+ if(stone){line(-46,0,0,-23,'#ffffff22',1);line(1,23,47,0,'#0b18234d',2)}
+ for(let k=0;k<85;k++){let a=rnd()-.5,b=rnd()-.5,x=(a-b)*45,y=(a+b)*22;box(x,y,rnd()*6+1,rnd()*2+.4,k%2?'#06192119':'#fff2bc12');if(!stone&&!road&&k%15===0)line(x,y,x+2,y-5,'#73926388',1)}
+ tiles.push(t)
+}
+c=ctx;
+function block(w,y,h,top,left,right){
+ poly(left,-w,y,0,y+w/2,0,y+w/2-h,-w,y-h);
+ poly(right,w,y,0,y+w/2,0,y+w/2-h,w,y-h);
+ poly(top,-w,y-h,0,y-h-w/2,w,y-h,0,y-h+w/2);
+ line(-w,y-h,0,y-h+w/2,'#ffffff33',1)
+}
+function knife(){
+ poly('#422e24',-4,9,4,9,3,-10,-3,-10);
+ for(let i=-7;i<9;i+=4)line(-4,i,4,i-2,'#b18b60',2);
+ poly('#9caeb5',-5,-10,5,-10,4,-28,0,-40,-5,-23);
+ poly('#fffbe0',0,-10,5,-10,4,-28,0,-40);
+ line(-7,-10,7,-10,'#d1a167',3)
+}
+function figure(a){
+ let p=a===hero,b=a.boss,s=p?'#327d83':b?'#a64529':'#8e373b',light=p?'#7be2df':b?gold:'#d4977c',step=a.walk?sin(clock*15)*5:0;
+ if(a.hp<=0){oval(0,0,23,9,'#17181f99');poly('#4b3941',-22,0,-4,-9,19,-3,13,4,-16,5);return}
+ if(a.wind>0){oval(0,0,84,42,'#ff452134');c.strokeStyle=red;c.lineWidth=3;c.beginPath();c.ellipse(0,0,83,41,0,0,7);c.stroke()}
+ if(p){oval(0,1,24,12,'#6dfbe823');c.strokeStyle=teal;c.lineWidth=1.6;c.beginPath();c.ellipse(0,1,24,12,0,0,7);c.stroke()}
+ c.save();c.scale(a.face*(b?1.18:1),b?1.18:1);c.translate(0,-abs(step)*.5+sin(clock*3)*.8);
+ for(let j of [-1,1]){line(5*j,-22,8*j+step*j,-4,'#171924',9);line(8*j+step*j,-5,8*j+step*j+4,-4,'#44352f',7)}
+ poly(s,-11,-43,-23,-14,-11,-17,-5,-10,8,-39);
+ poly('#202330',-15,-42,10,-44,14,-19,-12,-16);
+ poly('#465365',-12,-42,9,-44,12,-32,2,-26,-10,-32);
+ line(-9,-40,10,-22,'#9c684a',4);line(-12,-22,12,-23,'#744529',5);box(1,-25,6,5,gold);
+ oval(-13,-37,8,7,s);line(-15,-32,-12,-24,'#242432',8);oval(-12,-23,4,5,'#c38d67');
+ poly(s,-15,-42,-12,-58,-5,-65,8,-62,15,-45,5,-39);
+ poly(p?'#479fa0':'#728092',-14,-49,-12,-59,-4,-65,9,-62,14,-53,2,-57);
+ poly('#101622',-6,-50,4,-56,13,-51,11,-43,0,-42);
+ line(0,-49,4,-48,light,2);line(9,-48,12,-49,light,2);
+ poly(s,-15,-44,3,-41,14,-45,9,-37,-4,-35);line(-12,-43,3,-40,light,1.5);
+ if(!p){line(-12,-54,14,-54,b?gold:'#a6b1bd',3);if(b)poly(gold,-10,-56,-14,-72,-4,-64,1,-75,6,-64,14,-70,11,-56)}
+ let swing=p&&a.swing>0;c.save();c.translate(12,-35);c.rotate(swing?1.65-a.swing*6:a.wind>0?-1:.24);
+ line(0,0,7,10,'#292637',9);oval(8,10,5,5,'#d3a079');c.translate(11,9);c.rotate(.62);c.scale(.83,p?.74:1.26);knife();c.restore();
+ if(swing){c.strokeStyle='#fff4c9';c.lineWidth=4;c.beginPath();c.ellipse(0,-24,68,32,0,-1.45,1.4);c.stroke();glow(47,-26,38,'#ffcf7077')}
+ if(a.hit>0)glow(0,-35,43,'#ffebe2eb');c.restore();
+ if(!p){box(-19,b?-96:-76,38,5,ink);box(-18,b?-95:-75,36*a.hp/a.max,3,red)}
+}
+function draw(a){
+ oval(0,3,29,13,'#02091560');
+ switch(a.kind){
+ case 'wall':
+ for(let i=0;i<3;i++){block(47,-i*18,17,i===2?'#657484':'#343e4c','#394351','#26303f');let x=i%2?14:31;line(-x,23-x/2-i*18,-x,6-x/2-i*18,'#18202b');line(47-x,x/2-i*18,47-x,x/2-i*18-17,'#171f29')}
+ line(-45,-53,0,-75,'#95a2ab',2);line(-23,-64,23,-41,'#354354');break;
+ case 'bars':case 'gate':case 'rope':{
+ let dir=a.kind==='rope'?-1:1;
+ c.save();c.transform(dir,.5,0,1,0,0);
+ for(let i=-22;i<=22;i+=11){box(i-3,-67,6,68,'#111b27');box(i-2,-66,1.5,63,'#83909a')}
+ for(let y of [-60,-15])box(-25,y,50,6,'#1c2632');
+ if(a.kind==='rope'){line(-23,-54,24,-9,gold,5);line(-23,-8,24,-55,'#bd8a54',5)}
+ c.restore();if(a.kind!=='bars')label(a.kind==='gate'?'PORTÃO':'CORTAR',0,-88,13,gold);break}
+ case 'crate':block(35,0,38,'#946447','#734429','#543425');for(let j of [-1,1]){line(0,15,33*j,-35,'#b48150',5);line(0,-18,34*j,-1,'#9a623e',4)}break;
+ case 'torch':block(14,0,16,'#78818a','#444b50','#272a30');box(-4,-55,8,42,'#321f1b');box(-9,-53,18,10,ink);poly('#ff7924',-8,-53,-11,-69,-3,-65,3+sin(clock*12)*5,-85,10,-61,6,-53);oval(0,-60,5,10,'#fffcc1');break;
+ case 'pine':box(-6,-60,12,64,'#362d2c');for(let i=0;i<4;i++){let w=51-i*8,y=-17-i*27;poly('#122c30',-w,y,0,y-74,w,y,5,y+12);poly('#24504a',-w,y,0,y-74,-6,y-5,-21,y-9);line(-w,y,0,y-74,'#547665',2)}break;
+ case 'heal':glow(0,-16,33,'#56ffb2aa');box(-4,-29,8,8,gold);oval(0,-15,9,10,teal);box(-6,-16,12,3,ink);box(-1.5,-21,3,12,ink);break;
+ case 'key':glow(0,-25,51,'#ffbd4599');ring(-7,-31,8,gold,4);line(-1,-25,14,-10,gold,4);line(8,-15,13,-20,gold,4);break;
+ case 'rune':block(23,0,19,'#687882','#3f4858','#26313a');glow(0,-48,63,'#6ffbff99');poly(teal,-12,-48,0,-74,12,-48,0,-25);break;
+ default:figure(a)
+ }
+}
+function scene(){
+ let h=hero,X=W/2+shake*(rnd()-.5),Y=H*.54+shake*(rnd()-.5),sx=(x,y)=>X+(x-y-h.x+h.y)*48,sy=(x,y)=>Y+(x+y-h.x-h.y)*24;
+ box(0,0,W,H,'#152e30');
+ let radius=M.ceil(W/192+H/96)+3;
+ for(let x=floor(h.x)-radius;x<=h.x+radius;x++)for(let y=floor(h.y)-radius;y<=h.y+radius;y++){
+  let u=sx(x,y),v=sy(x,y);if(u< -50||v< -27||u>W+50||v>H+27)continue;
+  let base=x>=12&&x<=32&&y>=12&&y<=32?0:abs(x-24)<2||abs(y-26)<2||abs(y-6)<2||abs(x-38)<2?24:12;
+  c.drawImage(tiles[base+abs(x*79+y*53+x*y)%12],M.round(u)-50,M.round(v)-26)
+ }
+ let visible=[...objects,...actors,h].filter(a=>!a.gone&&abs(sx(a.x,a.y)-W/2)<W/2+85&&sy(a.x,a.y)>-45&&sy(a.x,a.y)<H+180).sort((a,b)=>a.x+a.y-b.x-b.y);
+ for(let a of visible){let x=sx(a.x,a.y),y=sy(a.x,a.y);c.save();c.translate(x,y);
+ if(['pine','wall','bars','gate','rope'].includes(a.kind)&&abs(x-X)<66&&y>Y&&y<Y+158)c.globalAlpha=.29;
+ draw(a);c.restore()}
+ c.globalCompositeOperation='screen';
+ for(let a of visible)if(a.kind==='torch'){let x=sx(a.x,a.y),y=sy(a.x,a.y);glow(x,y-52,137+sin(clock*9+x)*6,'#fd711491');glow(x,y-62,39,'#ffbb37')}
+ for(let f of fx){let t=.36-f.t;box(sx(f.x,f.y)+t*f.vx,sy(f.x,f.y)-27+t*f.vy+210*t*t,4,4,f.col)}
+ c.globalCompositeOperation='source-over';
+ let g=c.createRadialGradient(X,Y,H*.16,X,Y,hypot(W,H)*.54);g.addColorStop(0,'transparent');g.addColorStop(1,h.hit>0?'#a01621cb':'#030a18da');box(0,0,W,H,g)
+}
+function goal(){
+ if(flag.out)return objects.filter(a=>a.kind==='rune'&&!a.gone).sort((a,b)=>dist(hero,a)-dist(hero,b))[0];
+ if(flag.rope&&(!flag.gate||hero.x>26))return pos(34,26);
+ return flag.gate?pos(24,10):flag.key?pos(24,12):pos(29,15)
+}
+// Calcula a rota por células livres e aponta para o próximo trecho visível.
+let cachedRoute='',turn;
+function guide(t){
+ let k=id(hero.x,hero.y)+'/'+id(t.x,t.y)+'/'+blocks.size;
+ if(k===cachedRoute&&dist(hero,turn)>.45)return turn;
+ cachedRoute=k;turn=t;
+ let start=id(hero.x,hero.y),end=id(t.x,t.y),q=[start],parent=new Map([[start,-1]]);
+ for(let i=0;i<q.length&&!parent.has(end);i++){
+  let n=q[i];
+  for(let m of [n-100,n+1,n+100,n-1]){
+   if(parent.has(m)||blocks.has(m)&&m!==end)continue;
+   parent.set(m,n);q.push(m)
+  }
+ }
+ if(!parent.has(end))return t;
+ let n=end;
+ while(n!==start){
+  let a=pos(n%100,floor(n/100)),d=dist(hero,a),ok=true;
+  for(let j=.1;j<d-.1;j+=.1){
+   let x=hero.x+(a.x-hero.x)*j/d,y=hero.y+(a.y-hero.y)*j/d;
+   if(!free(x,y)&&id(x,y)!==end){ok=false;break}
+  }
+  if(ok||parent.get(n)===start){turn=a;break}
+  n=parent.get(n)
+ }
+ return turn
+}
+function hud(){
+ let h=hero,t=goal(),x=W-97,y=H-92;
+ box(24,19,215,65,'#09111fe0');box(24,19,3,65,gold);
+ label('VIDA',41,40,13,white,'left');label(M.max(0,h.hp)+' / 100',222,40,13,white,'right');
+ box(41,47,181,7,'#402633');box(41,47,181*M.max(0,h.hp)/100,7,red);label('Faca de prisioneiro',41,73,14,gold,'left');
+ let s=flag.out?'Selos do vale   '+flag.runes+' / 3':flag.gate||flag.rope?'Atravesse a muralha':flag.key?'Abra o portão':'Encontre a chave';
+ box(W/2-165,18,330,55,'#07111cce');label(s,W/2,41,19,gold,'center','serif');
+ label(flag.out?'VALE DOS EXILADOS':flag.key||flag.rope?'PRISÃO DE VARDA':'Ou corte as cordas na muralha leste',W/2,61,13);
+ box(W-80,19,53,49,'#07111cce');box(W-61,34,5,19,white);box(W-51,34,5,19,white);
+ if(t){
+  let next=guide(t),dx=next.x-h.x,dy=next.y-h.y,angle=M.atan2(dy+dx,2*(dx-dy));
+  c.save();c.translate(W/2,H*.54);c.rotate(angle);c.translate(107,0);poly(ink,18,0,-5,-12,-5,12);poly(gold,15,0,-3,-9,0,0,-3,9);c.rotate(-angle);label(M.ceil(dist(t,h))+' m',0,25,14,gold);c.restore()
+ }
+ if(ttl>0){box(W/2-160,H-74,320,36,'#08111bee');label(notice,W/2,H-50,15,teal)}
+ let j=stick||{x:115,y:H-107,u:0,v:0};oval(j.x,j.y,67,67,'#0b172580');ring(j.x,j.y,67,'#d7f7ff75');oval(j.x+j.u*46,j.y+j.v*46,24,24,'#cee5e8a3');
+ oval(x,y,61,61,'#14121ee0');ring(x,y,59,gold,2);ring(x,y,52,'#c1986155');c.save();c.translate(x-5,y);c.rotate(.7);knife();c.restore();label('ATACAR',x,y+32,13,gold);
+ x-=118;y-=25;oval(x,y,43,43,'#0b1929df');ring(x,y,43,teal,3,2*M.PI*(1-M.max(0,h.rest)/1.15));label('»',x,y+3,35,teal);label('ESQUIVA',x,y+22,11);
+}
+function overlay(){
+ box(0,0,W,H,'#0309149c');let x=W/2,y=H/2;
+ box(x-256,y-202,512,404,'#08121bf0');box(x-256,y-202,512,2,gold);
+ label('I    ◆    A   F U G A    ◆    I',x,y-161,13,gold);
+ label(({intro:'Cinzas de Varda',paused:'Pausa',dead:'Você caiu',won:'Exilado livre'})[state],x,y-109,43,white,'center','serif');
+ c.save();c.translate(x-22,y-46);c.rotate(.85);c.scale(1.8,1.8);knife();c.restore();
+ label(state==='won'?'Três selos reunidos • '+score+' guardas derrotados':'FACA DE PRISIONEIRO',x,y-8,15,gold);
+ label(state==='dead'?'Esquive quando o círculo vermelho aparecer.':state==='won'?'Você sobreviveu ao Vale dos Exilados.':'Roube a chave ou corte as cordas da grade leste.',x,y+26,16);
+ label('Arraste à esquerda e segure ATACAR para combinar golpes.',x,y+55,14,'#b2c8ce');
+ label('WASD   •   Espaço para atacar   •   E para esquivar',x,y+80,13,'#92adb9');
+ box(x-133,y+106,266,57,gold);label(state==='paused'?'CONTINUAR':state==='intro'?'INICIAR FUGA':'JOGAR DE NOVO',x,y+142,17,ink)
+}
+function pause(){if(state==='play'){state='paused';keys={};stick=null;press={}}}
+function start(){
+ if(state==='dead'||state==='won')reset();
+ state='play';try{audio=audio||new AudioContext();audio.resume();sound(160,.25,360)}catch{}
+}
+function point(e){return pos(e.clientX*W/innerWidth,e.clientY*H/innerHeight)}
+canvas.onpointerdown=e=>{
+ let {x,y}=point(e);canvas.setPointerCapture(e.pointerId);
+ if(state!=='play'){if(abs(x-W/2)<144&&abs(y-H/2-134)<37)start();return}
+ if(y<86&&x>W-100){pause();return}
+ if(x<W*.48&&!stick)stick={x,y,u:0,v:0,id:e.pointerId};
+ else if(hypot(x-W+215,y-H+117)<54)press[e.pointerId]='dash';
+ else if(hypot(x-W+97,y-H+92)<84)press[e.pointerId]='cut'
+}
+canvas.onpointermove=e=>{
+ if(stick&&stick.id===e.pointerId){let p=point(e),x=p.x-stick.x,y=p.y-stick.y,d=M.max(47,hypot(x,y));stick.u=x/d;stick.v=y/d}
+}
+canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{delete press[e.pointerId];if(stick&&stick.id===e.pointerId)stick=null}
+onkeydown=e=>{if(e.repeat)return;if(e.code==='Escape')pause();else if(e.code==='Enter'&&state!=='play')start();else keys[e.code]=true}
+onkeyup=e=>delete keys[e.code];onblur=pause;document.onvisibilitychange=()=>{if(document.hidden)pause()}
+let last=performance.now();
+function frame(now){
+ let dt=M.min(.05,(now-last)/1000);last=now;clock+=dt;
+ if(state==='play')update(dt);
+ scene();if(state==='play')hud();else overlay();
+ requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+// Confere o HTML publicado sem armazenar credenciais nem interromper partidas.
+const buildId='varda-0.2.0';
+if(location.protocol==='https:' || location.hostname==='localhost'){
+ let checking=false, pending=false;
+ function applyUpdate(){
+  if(pending && ['intro','dead','won'].includes(state) && !document.hidden){
+   const url=new URL(location.href);
+   url.searchParams.set('build',pending);
+   location.replace(url.href);
+  }
+ }
+ async function checkRelease(){
+  if(checking||document.hidden||pending)return;
+  checking=true;
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+  try{
+   const url=new URL(location.href);
+   url.searchParams.set('check',String(Date.now()));
+   const response=await fetch(url,{cache:'no-store',signal:controller.signal});
+   if(!response.ok)return;
+   const source=await response.text();
+   const found=source.match(/const buildId='(varda-[0-9.]+)'/);
+   if(found&&found[1]!==buildId&&source.trim().endsWith('</html>')){
+    pending=found[1];applyUpdate()
+   }
+  }catch{ /* Sem conexão, a partida continua normalmente. */ }
+  finally{clearTimeout(timeout);checking=false}
+ }
+ setInterval(checkRelease,60000);
+ setInterval(applyUpdate,1500);
+ document.addEventListener('visibilitychange',checkRelease);
+ checkRelease();
+}
+</script></html>
