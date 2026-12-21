@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Catwanted • Fuga da Carrocinha</title>
+<title>Catwanted • Porto Bigode</title>
 <style>
 *{margin:0;touch-action:none;user-select:none;-webkit-user-select:none}
 body{background:#131f30;overflow:hidden}
@@ -117,7 +117,7 @@ const ink='#142336',white='#fffdf2',teal='#60dfc7',red='#e83d38',gold='#ffc445';
 let c=ctx,W,H,clock=0,state='intro',keys={},stick,press={},audio,hero,actors,objects,blocks,fx,notice,ttl,shake,score;
 let seed=73;
 function rnd(){seed=seed*16807%2147483647;return seed/2147483647}
-const pos=(x,y)=>({x,y}),dist=(a,b)=>hypot(a.x-b.x,a.y-b.y),id=(x,y)=>round(x)+100*round(y);
+const pos=(x,y)=>({x,y}),dist=(a,b)=>hypot(a.x-b.x,a.y-b.y),id=(x,y)=>round(x)+STRIDE*round(y);
 function resize(){
  const scale=min(innerWidth/880,innerHeight/480),ratio=min(1.8,devicePixelRatio*scale,1900*scale/innerWidth);
  W=innerWidth/scale;H=innerHeight/scale;
@@ -256,7 +256,7 @@ function held(i){
 function figure(a){
  const cat=a===hero||a.poster,boss=a.boss,run=a.walk&&!a.stun,hit=a.hit>0,roll=a.dash>0;
  let t=clock*(run?15:4),stride=run?sin(t):0,lift=run?abs(cos(t))*5:sin(t)*1.4,
- attack=a.swing>0?sin(M.PI*a.swing/.21):0,fur=cat?coal:'#bb7041';
+ attack=a.swing>0?sin(M.PI*a.swing/.21):0,fur=cat?(a.scarf||coal):'#bb7041';
  c.save();c.lineCap='round';c.lineJoin='round';
  if(a.hp<=0){
   cel(0,-4,23,7,'#555e90');cel(3,-9,15,6,'#ba784c');oval(10,-10,4,2,ink);for(let i=0;i<3;i++)star(19*cos(clock*4+i*2),-17+4*sin(clock*4+i*2),5,sun);
@@ -282,15 +282,15 @@ function figure(a){
   curve(ink,9,j*6,-23,j*7+stride*9,-18,x-4,-13,x,y);
   cel(x+3,y,9,4.6,cat?paper:'#422c29')
  }
- cel(0,-32,cat?13:18,16,cat?coal:boss?'#98413b':'#426491');
+ cel(0,-32,cat?13:18,16,cat?(a.scarf||coal):boss?'#98413b':'#426491');
  if(cat){oval(3,-32,7,10,paper);line(-7,-23,8,-23,scarlet,4)}
  else {line(-15,-28,15,-28,ink,5);box(-2,-31,7,6,sun)}
  let hand=-19+stride*9;
  curve(ink,8,-10,-40,-20,-38,hand-4,-34,hand,-26);cel(hand,-25,6,6,paper);
  if(cat){
   let flap=sin(t*1.4)*5;
-  shape(scarlet,-6,-46,-20,-50,-29,-40+flap,-42,-46+flap,-34,-27+flap,-20,-44,-6,-39);
-  cel(0,-44,15,5,scarlet)
+  shape(a.scarf||scarlet,-6,-46,-20,-50,-29,-40+flap,-42,-46+flap,-34,-27+flap,-20,-44,-6,-39);
+  cel(0,-44,15,5,a.scarf||scarlet)
  }
  c.save();c.translate(0,-62);c.rotate(hit?-.28:stride*.07+sin(t)*.036);
  if(cat){
@@ -478,8 +478,8 @@ function populate(){
 }
 // Pintura do chão em blocos pequenos para economizar memória no Android.
 const tileAtlas=new Map();
-function ground(x,y,u,v){
- const rx=x-roadIndex(x),ry=y-roadIndex(y),a=abs(rx),b=abs(ry);
+function ground(x,y,u,v,rx=x-roadIndex(x),ry=y-roadIndex(y)){
+ const a=abs(rx),b=abs(ry);
  let kind=a<2||b<2?'street':a===2||b===2?'walk':'grass';
  let zebra=a<2&&b===2||b<2&&a===2;
  let variant=abs(x*7+y*13+x*y)%4;
@@ -488,7 +488,7 @@ function ground(x,y,u,v){
   let tile=document.createElement('canvas');tile.width=138;tile.height=72;let old=c;
   c=tile.getContext('2d');c.translate(69,36);c.scale(1.5,1.5);c.transform(1,.5,-1,.5,0,0);
   if(kind==='street'){
-   box(-23,-23,46,46,['#85989f','#83959c','#84959d','#83959e'][variant]);
+   box(-23,-23,46,46,urban()?sectors[region].theme==='mata'?'#c5a277':sectors[region].theme==='festa'?'#a38696':sectors[region].theme==='alto'?'#9299b2':sectors[region].theme==='ferro'?'#988e80':sectors[region].theme==='cais'?'#6c959d':'#87959a':['#85989f','#83959c','#84959d','#83959e'][variant]);
    for(let j=0;j<5;j++)box(rnd()*34-17,rnd()*34-17,3.5,1.5,'#28446323');
    for(let flip of [0,1]){
     c.save();if(flip)c.transform(0,1,1,0,0,0);
@@ -638,6 +638,799 @@ function cachedProp(a){
  c.drawImage(propsCache.get(key),-w,-h,w*2,h+bottom)
 }
 
+// Porto Bigode. Mantém em memória só a vizinhança imediata, com endereços estáveis.
+const N=1024,STRIDE=32768;
+let mode='event',inside=null,local=null,spot=null,objective=null,focus=null,roster=[],region=-1;
+const urban=()=>mode!=='event'&&!inside;
+const sectors=[
+ ['Cais do Sal','Farol','Luzia','cais','#8fcebf','#5ba5b3','#dba260','Na maré baixa, dá pra ouvir o bonde correndo por baixo dos barcos.'],
+ ['Mata de Tinta','Moinho','Anis','mata','#b7dc8b','#6c9b59','#f1c361','Cada folha guarda uma palavra. A minha só diz “atum”.'],
+ ['Mirante Lunar','Observatório','Órion','alto','#b9b8eb','#8c82b1','#ffd77c','Às 23h59 ainda dá pra ver as luzes da rua que sumiu.'],
+ ['Vila do Sol','Balão','Zizi','alto','#f4bd85','#d49a63','#d74d50','De cima do balão, as ruas formam as pontas de um bigode.'],
+ ['Porto Velho','Guindaste','Nico','cais','#84ccda','#668e9c','#ffbe47','O capitão pagou a última travessia com uma passagem de bonde.'],
+ ['Praça das Horas','Relógio','Nena','centro','#f6cf7a','#77a66a','#db6240','Desde que o relógio engasgou, a padaria queima exatamente uma fornada por dia.'],
+ ['Vila Vitrola','Gramofone','Sol','centro','#eab1cc','#b27796','#418693','O lado B do disco é uma conversa entre o prefeito e o fiscal.'],
+ ['Pomar da Serra','Laranjeira','Caju','mata','#bbdc79','#8da749','#ff8b39','O pomar dá laranjas o ano inteiro. Na primavera, dá também uma bela dor de barriga.'],
+ ['Baía das Velas','Veleiro','Amélia','cais','#9be0d6','#518f9d','#e45c48','O sino do meu barco responde à torre com um minuto de atraso.'],
+ ['Parque Pipoca','Roda-gigante','Olívia','festa','#fdaf85','#d88769','#d93452','Quem senta na cabine amarela vê o telhado do cinema fantasma.'],
+ ['Distrito do Ar','Antena','Lira','centro','#9dc8ed','#718bab','#df4837','Quando falta energia, a rádio transmite as memórias de ontem.'],
+ ['Vila das Letras','Biblioteca','Íris','alto','#dbc2e4','#798398','#643f76','Nos livros velhos, a página 13 sempre cheira a café.'],
+ ['Campo do Pião','Taça','Chico','mata','#a2dc93','#54a570','#f7bd36','Já ganhei uma corrida de costas. Pena que era a classificatória.'],
+ ['Estação Treze','Bonde','Dora','ferro','#fab983','#92786c','#c23337','Aqui ninguém diz “até amanhã”. O intervalo entre os dias é muito importante.'],
+ ['Pátio do Vapor','Chaminés','Faísca','ferro','#e5a699','#9d6b62','#c24f37','A fábrica produz nuvens. As de sábado têm um pouquinho de açúcar.'],
+ ['Jardim de Vidro','Cúpula','Rosa','festa','#a7daba','#63b199','#c14770','Esta estufa cultiva a última flor de um lugar que saiu do mapa.']
+].map(([name,mark,npc,theme,light,base,accent,hint],n)=>({name,mark,npc,theme,light,base,accent,hint,n}));
+function mix32(n){
+ n=M.imul(n^(n>>>16),0x7feb352d);n=M.imul(n^(n>>>15),0x846ca68b);
+ return (n^(n>>>16))>>>0
+}
+// Permutação dos 20 bits de endereço. Quatro grupos independentes de cinco bits
+// definem posição e edificação de cada canto. Não há sorteio com reposição.
+function plan(k){
+ k=(M.imul(k,753277)+81063)&1048575;k^=k>>>9;
+ k=(M.imul(k,536921)+151745)&1048575;return k^(k>>>11)
+}
+function axis(salt){
+ const values=[3],cell=[],offset=[];
+ for(let j=0;j<N;j++){
+  const u=values[j],w=16+mix32(j+salt)%9;values.push(u+w);
+  for(let x=u;x<u+w;x++){cell[x]=j;offset[x]=x-u<=w/2?x-u:x-u-w}
+ }
+ return {v:values,cell,offset,end:values[N]}
+}
+const ax=axis(896),ay=axis(14372);
+function blockFor(axis,x){return axis.cell[floor(x)]??(x<3?0:N-1)}
+const worldRegion=(i,j)=>floor(i/256)+4*floor(j/256);
+const district=p=>worldRegion(blockFor(ax,p.x),blockFor(ay,p.y));
+const hub=n=>({i:n%4*256+128,j:floor(n/4)*256+128});
+const point=(i,j)=>pos(ax.v[i],ay.v[j]);
+function hubPoint(n,dx=0,dy=0){let {i,j}=hub(n);return point(i+dx,j+dy)}
+function parcel(i,j,q){
+ const code=i+N*j,value=(plan(code)>>>(5*q))&31;
+ const k=code*4+q,t=mix32(k+411),n=worldRegion(i,j),m=hub(n);
+ const central=i===m.i&&j===m.j;
+ const x=q&1?ax.v[i+1]-4-(value&1):ax.v[i]+4+(value&1);
+ const y=q&2?ay.v[j+1]-4-((value>>1)&1):ay.v[j]+4+((value>>1)&1);
+ return {x,y,q,k,t,n,central,style:value>>2}
+}
+const getHQ=n=>{const h=hub(n);return parcel(h.i,h.j,0)};
+const mat=a=>pos(a.x,a.y+2);
+const tags=['CAFÉ','ATELIÊ','SEBO','PENSÃO','CASA','PADARIA','OFICINA','BAZAR'];
+const hqNames=['CAPITANIA','MOINHO','ASTROS','BALÕES','ADUANA','CORREIO','DISCOS','HORTA','MARINA','BILHETERIA','RÁDIO','ARQUIVO','CLUBE','GUICHÊ 13','USINA','ESTUFA'];
+function business(a){return a.central&&a.q===0?hqNames[a.n]:tags[a.style]}
+function resident(a){
+ if(a.central&&a.q===0)return sectors[a.n].npc;
+ let n=a.t;
+ return ['Dona Lua','Manduca','Liz','Nino','Bóris','Amora','Dona Paz','Teca','Café','Dengo','Pingo','Pati','Mel','Gabi','Rufus','Bento'][n%16]+' '+['do Laço','Silva','Frajola','da Seda','Lima','dos Telhados','Alves','do Pulo','Miau','Bigodes','do Beco','Flores','Couto','da Luz','Prado','da Feira'][n>>>7&15]
+}
+function initStreets(){
+ local=null;region=-1;route=null;blocks=new Map();objects=[];roster=[];actors=[];shots=[];puffs=[];fx=[];
+ vehicle=stealing=null
+}
+function furnishBlock(i,j){
+ const k=i+j*N,n=worldRegion(i,j),h=hub(n),mid=i===h.i&&j===h.j;
+ for(let q=0;q<4;q++){
+  const lot=parcel(i,j,q),{x,y,t,style}=lot;
+  if(mid&&q===1){
+   item('monument',x,y,true,{...lot,high:195,wide:85});
+  }else if(q===0||style<4||q===3&&style===7){
+   item('villa',x,y,true,{...lot,high:245,wide:156});
+   for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)blocks.set(id(x+a,y+b),true);
+   item('step',x,y+2,false,{lot});
+  }else{
+   const kind=['tree','market','garden','kiosk'][style-4];
+   item(kind,x,y,true,{...lot,high:120,wide:64});
+  }
+  // As portas dão para a calçada sul. Nunca colocar decorações na soleira.
+  const dir=q&1?-1:1;
+  item(['flowers','bush','mail','hydrant','can','lamp','tree','flowers'][t%8],x+2*dir,y-1,true,{high:125,wide:36});
+  if(t&8)item('flowers',x-1,y-2);
+  if(t&16)item('fence',x+2*dir,y,true,{dir:1,high:70});
+ }
+ const u=ax.v[i],v=ay.v[j],w=ax.v[i+1]-u,z=ay.v[j+1]-v,r=mix32(k+704);
+ const cx=u+floor(w/2),cy=v+floor(z/2);
+ if(mid||r%4===0)item('fountain',cx,cy,true,{n,wide:63,high:91});
+ else if(r%4===1)item('picnic',cx,cy);
+ else if(r%4===2)item('bench',cx,cy,true,{n,wide:45,high:60});
+ else item('flowers',cx,cy);
+ if(mode!=='city')return;
+ if(mid||r%3===0){
+  const a=item('neighbor',u+2,v+3,false,{n,t:r,walk:false,who:mid?'Guia '+sectors[n].npc:resident(parcel(i,j,3))});
+  roster.push(a)
+ }
+ if(!taken.has(k))item(r%5?'treat':'milk',cx,v+1,false,{parcel:k});
+ if(r&8)item('car',u+2,v+floor(z*.6),true,{tone:r%3,wide:76,high:84})
+}
+function stream(force=false){
+ if(!urban())return;
+ const i=blockFor(ax,hero.x),j=blockFor(ay,hero.y),k=i+N*j;
+ if(local===k&&!force)return;
+ const n=worldRegion(i,j);
+ if(n!==region){region=n;tileAtlas.clear();if(mode==='city'){save.visited|=1<<n;writeSave()}}
+ local=k;objects=[];roster=[];blocks.clear();route=null;
+ for(let b=max(0,j-2);b<=min(N-1,j+2);b++)for(let a=max(0,i-2);a<=min(N-1,i+2);a++)furnishBlock(a,b)
+}
+function worldFloor(x,y,u,v){
+ if(x<2||y<2||x>ax.end+1||y>ay.end+1){
+  poly('#53b9ca',u-46,v,u,v-24,u+46,v,u,v+24);line(u-10,v,u+4,v,'#b5efed',2);return
+ }
+ const dx=ax.offset[x]??x-(x<3?3:ax.end),dy=ay.offset[y]??y-(y<3?3:ay.end);
+ const a=abs(dx),b=abs(dy),s=sectors[region];
+ if(a<=2||b<=2){
+  ground(x,y,u,v,dx,dy);
+  if(a*b===0&&max(a,b)>2&&['ferro','centro','cais'].includes(s.theme)){
+   at(u,v);c.transform(1,.5,-1,.5,0,0);if(!dx)c.rotate(PI/2);
+   for(let j of [-1,1]){line(-22,j*12,22,j*12,ink,2);line(-22,j*11,22,j*11,'#ccc9b9',1)}
+   c.restore()
+  }return
+ }
+ const p=blockFor(ax,x),q=blockFor(ay,y),r=mix32(p+q*N);
+ const cx=(ax.v[p]+ax.v[p+1])/2,cy=(ay.v[q]+ay.v[q+1])/2;
+ const j=x-cx,l=y-cy,t=r%6;
+ let lane=[abs(j)<1.2,abs(l)<1.2,abs(j-l)<1.5,abs(l+j)<1.4,min(abs(l),abs(j))<1.2,hypot(j,l)<3.5][t];
+ let col=lane?'#f7d29e':s.light;
+ const pond=s.theme==='cais'&&abs(l)<2&&abs(j)>1&&a>=6&&b>=6;
+ if(pond)col='#46b3c6';
+ poly(col,u-46,v,u,v-24,u+46,v,u,v+24);
+ let f=(x*7+y*3)&3;
+ if(pond){line(u-9,v,u+9,v,'#d1f2e6',2)}
+ else if(lane||s.theme==='centro'||s.theme==='ferro'){
+  line(u-42,v,u,v-21,'#40374330',1);line(u,v-21,u+42,v,'#fff7e255',1.6);
+  if(!f)line(u+3,v+2,u+16,v+8,'#46282c22',2)
+ }else if(f!==1){
+  line(u+f*5,v,u-5+f*5,v-5,s.base,1.6);line(u+f*5,v,u+4+f*5,v-7,s.base,1.6);if(f===2)oval(u-19,v,2,2,paper)
+ }
+}
+// Busca local limitada. O mundo inteiro nunca entra na fila de navegação.
+function nearbyPaths(){
+ const source=id(hero.x,hero.y),end=id(target.x,target.y);
+ if(route&&route.source===source&&end===route.end)return;
+ const parent=new Map([[source,source]]),q=[source],sx=round(hero.x),sy=round(hero.y);
+ let nearest=source,closest=Infinity;
+ for(let i=0;i<q.length;i++){
+  const k=q[i],x=k%STRIDE,y=floor(k/STRIDE),gap=(target.x-x)**2+(target.y-y)**2;
+  if(gap<closest){nearest=k;closest=gap}
+  if(k===end&&mode==='race')break;
+  for(let v of [k+1,k-1,k+STRIDE,k-STRIDE]){
+   if(parent.has(v)||blocks.has(v))continue;
+   const u=v%STRIDE,w=floor(v/STRIDE);
+   if(abs(u-sx)>24||abs(w-sy)>24||u<2||w<2||u>ax.end||w>ay.end)continue;
+   parent.set(v,k);q.push(v)
+  }
+ }
+ route={source,end,parent,turns:[]};
+ for(let k=nearest;k!==source;k=parent.get(k))route.turns.push(pos(k%STRIDE,floor(k/STRIDE)))
+}
+function streetGuide(){
+ nearbyPaths();
+ for(let p of route.turns)if(dist(hero,p)<12&&clear(hero,p,.294))return p;
+ return pos(round(hero.x),round(hero.y))
+}
+
+// Arquitetura e marcos dos bairros.
+function towerClock(x,y,r){
+ cel(x,y,r,r,paper,3);
+ for(let i=0;i<12;i++)oval(x+.82*r*sin(i*PI/6),y+.82*r*cos(i*PI/6),1.75,1.75,ink);
+ line(x,y,x-r*.12,y-r*.68,ink,3);line(x,y,x-r*.42,y-r*.29,ink,3);oval(x,y,3,3,red)
+}
+function landmark(n){
+ const s=sectors[n],accent=s.accent;
+ at(0,-9);
+ cel(0,0,61,20,s.base,3);cel(0,-7,59,19,paper,2);
+ switch(n){
+  case 0:
+   cutout(white,-30,-7,-14,-116,14,-116,30,-7);
+   for(let j of [26,75])poly(scarlet,-26+j*.13,-j,26-j*.13,-j,22-j*.13,-j-21,-22+j*.13,-j-21);
+   rect(-20,-148,40,36,4,sun);cutout(scarlet,-31,-146,0,-170,31,-146);
+   poly('#fffeab77',0,-128,100*cos(clock*1.6),-173,108*cos(clock*1.6),-95);break;
+  case 1:
+   cutout('#fff2db',-43,-10,-25,-121,25,-121,43,-10);
+   cutout(accent,-40,-103,0,-151,40,-103);
+   at(0,-91,1,clock*.55);
+   for(let j=0;j<4;j++){c.rotate(PI/2);cutout('#b87246',-4,0,-4,-73,14,-73,7,-26,3,-24,3,0)}
+   cel(0,0,8,8,sun);c.restore();break;
+  case 2:
+   rect(-35,-60,70,56,6,'#545581');cel(0,-66,42,39,'#b49be0');
+   at(0,-87,1,-.42+.09*sin(clock));rect(-30,-13,82,26,6,ink);rect(18,-20,50,40,4,accent);cel(68,0,9,21,'#5feeec');c.restore();
+   star(-38,-126,11,sun);break;
+  case 3:
+   at(0,-107+6*sin(clock*2));for(let j of [-1,1])line(j*15,60,j*28,23,ink);
+   cel(0,0,49,53,accent);cel(0,0,31,53,sun);cel(0,0,12,53,accent);rect(-17,53,34,24,3,'#aa6942');c.restore();break;
+  case 4:
+   rect(-37,-148,17,138,2,sun);rect(-54,-145,117,12,2,accent);
+   line(-28,-147,46,-106,ink);line(51,-135,51,-71,ink,3);rect(25,-76,53,47,2,'#ce693e');line(25,-75,78,-30,ink);line(25,-30,78,-75,ink);break;
+  case 5:
+   rect(-37,-123,74,121,3,'#c16348',2);rect(-44,-76,88,9,2,paper);
+   cutout('#338a92',-47,-121,0,-178,47,-121);rect(-39,-122,78,44,4,'#e48248');
+   rect(-15,-51,30,48,11,ink);towerClock(0,-100,31);break;
+  case 6:
+   rect(-57,-51,114,48,6,'#80472e');cel(0,-54,48,14,ink);oval(0,-55,15,6,red);
+   curve(ink,12,-36,-57,-43,-95,16,-74,16,-119);
+   cutout('#e5913e',9,-96,-42,-134,33,-134,24,-95);cel(-5,-135,48,22,sun);cel(-4,-134,30,13,'#bb692d');
+   for(let j=0;j<3;j++)label('♪',42+10*j,-100-19*j+sin(clock*4+j)*6,25,ink);break;
+  case 7:
+   at(0,0,1.3);tree();c.restore();
+   for(let j=0;j<9;j++)cel(sin(j*2.1)*49,-62-10*j,8,9,'#ff9436');break;
+  case 8:
+   cutout('#9f4b41',-63,-52,66,-52,33,-8,-28,-8);line(0,-53,0,-159,ink,5);
+   cutout('#fff9e4',-7,-142,-58,-64,-6,-64);cutout(red,7,-153,48,-63,7,-63);break;
+  case 9:
+   for(let j of [-1,1])line(0,-85,j*42,-5,ink,7);
+   ring(0,-88,67,ink,5);ring(0,-88,64,sun,3);
+   for(let j=0;j<9;j++){
+    const a=j*2*PI/9+clock*.24,x=sin(a)*66,y=cos(a)*66-88;line(0,-88,x,y,ink,2);rect(x-10,y,20,15,5,[teal,scarlet,sun][j%3])
+   }cel(0,-88,9,9,red);break;
+  case 10:
+   for(let j of [-1,1]){
+    line(j*29,-8,0,-147,ink,6);
+    for(let b=0;b<5;b++)line(j*(29-5*b),-9-24*b,-j*(23-5*b),-31-24*b,'#574759',3)
+   }
+   cel(0,-147,9,9,sin(clock*7)>0?red:paper);
+   for(let j of [-1,1])for(let d of [21,33])curve(ink,3,j*d,-170,1.53*j*d,-160,1.53*j*d,-133,j*d,-122);break;
+  case 11:
+   for(let i=0;i<5;i++){at(0,-18-i*23,1,sin(i)*.12);rect(-51,-11,102,23,4,[red,teal,sun][i%3]);rect(-39,-7,89,14,1,paper);c.restore()}
+   cel(0,-141,22,23,paper);label('A',0,-131,31,ink);break;
+  case 12:
+   rect(-38,-30,76,27,4,'#344665');rect(-8,-82,16,55,3,sun);
+   for(let j of [-1,1])ring(j*38,-106,18,ink,5);
+   shape(sun,-39,-137,-41,-47,41,-47,39,-137);rect(-45,-145,90,10,4,gold);paw(0,-108,1.9,ink);break;
+  case 13:
+   rect(-58,-109,116,96,12,'#bc4838',3);
+   rect(-65,-121,130,15,6,'#3e7276',3);rect(-30,-144,60,24,3,ink);label('13',0,-124,22,paper);
+   for(let j of [-1,0,1])rect(j*35-15,-101,30,41,4,'#afd9dc',2);
+   for(let j of [-1,1])cel(38*j,-38,10,10,paper);rect(-60,-18,120,12,4,ink);break;
+  case 14:
+   for(let j of [-1,0,1]){
+    const ht=126-j*22;rect(34*j-11,-ht,22,ht-9,3,'#ae6246');rect(34*j-15,-ht,30,13,2,'#f5cda2');
+    for(let i=0;i<3;i++){let t=(clock*.5+i/3)%1;oval(34*j+t*14,-ht-9-t*40,6+11*t,6+t*10,'#f8e4d496')}
+   }break;
+  case 15:
+   for(let i=0;i<5;i++){at(35*cos(i*1.24),-56+19*sin(i*1.24),1,i*1.24);cel(0,0,24,33,'#ff997a');c.restore()}
+   cel(0,-51,24,24,sun);c.beginPath();c.arc(0,-40,61,PI,2*PI);c.lineTo(61,-8);c.lineTo(-61,-8);c.closePath();c.fillStyle='#8dedeb70';c.fill();outline(3);break
+ }
+ c.restore()
+}
+function villa(a){
+ const s=sectors[a.n],k=a.style;
+ const wall=[s.light,paints[(a.t>>>11)%6],paper,'#f8b16a'][(a.t>>>18)%4];
+ let height=96+16*(k%3)+(k===7?35:0);
+ const b=66-height,r=[s.accent,'#3b7c83','#dd6340','#555c86'][(a.t>>>9)%4];
+ // Módulos com alturas, marquises, janelas e telhados diferentes.
+ for(let j of [-1,1]){
+  c.save();c.transform(j,-.5,0,1,0,66);
+  rect(0,-height,132,height,1,wall,2.5);
+  if(j>0)box(0,-height,132,height,'#42334030');
+  box(1,-height,130,11,'#35233035');rect(0,-8,132,8,1,s.base);
+  if(j<0){
+   rect(17,-63,40,64,4,'#374b61');rect(21,-60,32,60,3,r);
+   rect(25,-54,24,25,6,'#aeebed');line(37,-54,37,-29,ink);cel(26,-15,2,3,sun,1);
+   littleWindow(75,-60,35,34);
+  }else{
+   for(let i=0;i<2;i++)littleWindow(20+i*59,-66,33,36);
+   if(k===2||k===5||k===7)for(let i=0;i<3;i++)rect(17+36*i,-height+15,25,27,3,'#497082')
+  }
+  if(k%2===0&&j<0)for(let h=0;h<8;h++)rect(1+h*16,-82,16,17,4,h%2?paper:r,1.4);
+  c.restore()
+ }
+ if(k===1||k===3||k===4||k===7){
+  cutout(r,-139,b-66,0,b-136,139,b-66,0,b+4);
+  cutout('#52333838',0,b,139,b-66,0,b-136);
+  if(k===1||k===7){rect(0,b-116,50,45,7,s.light);cel(25,b-117,25,10,s.base);rect(0,b-100,50,8,2,r)}
+  else{rect(3,b-107,54,27,2,ink);for(let i=0;i<3;i++)rect(6+17*i,b-105,14,21,2,'#78bacc',.8)}
+ }else{
+  cutout(r,-138,b-67,-64,b-85,72,b-153,1,b-134);
+  cutout(r,-66,b-85,72,b-153,139,b-67,0,b+3);
+  cutout(wall,-138,b-67,-66,b-85,0,b+3);
+  for(let j=1;j<5;j++)line(-66+13*j,b-85+17*j,72+13*j,b-153+17*j,'#34162e55',1.5);
+  line(-66,b-85,72,b-153,paper,3);cel(-65,b-55,11,12,s.base)
+ }
+ if(k===6||k===5){line(37,b-103,37,b-172,ink,3);line(16,b-164,58,b-164,ink,3);line(24,b-155,50,b-155,ink)}
+ at(-51,b-34,.96,-.03);rect(-61,-17,122,36,8,paper,2.8);label(business(a),0,8,21,ink,'center',110);c.restore();
+ if(a.central&&a.q===0){at(44,b-67,1,-.1);cel(0,0,27,27,sun,3);paw(0,0,2,ink);c.restore()}
+}
+function citizen(a){
+ const t=a.t,cap=[red,teal,sun,'#d392dc','#9ed069','#f3925c'][t%6],fur=['#d98146','#977376','#f0ba81','#dad4bd','#b98265'][t%5];
+ at(0,-sin(clock*3+t%9)*1.6);
+ for(let j of [-1,1]){
+  cel(j*7,-5,7,4,'#4b423e');line(j*11,-33,j*17,-20,ink,7);cel(j*17,-18,4,5,paper)
+ }
+ rect(-13,-40,26,29,8,cap);line(0,-37,0,-13,ink,2);cel(4,-22,1,1,paper,1);
+ at(0,-51,1,sin(clock*2+t)*.05);
+ for(let j of [-1,1]){
+  if(t%3===0)cel(j*10,-22,6,16,fur,2);
+  if(t%3===1)cel(j*17,-10,10,10,fur,2);
+  if(t%3===2)cutout(fur,j*19,-3,j*18,-22,j*5,-13)
+ }
+ cel(0,0,20,16,fur);oval(0,7,13,9,paper);
+ for(let j of [-1,1]){
+  cel(j*7,-3,5,7,white,1.5);oval(j*7,-3,2.5,4,ink);
+  if(t%2===0)ring(j*8,-2,8,ink,2)
+ }
+ oval(0,3,4,3,ink);curve(ink,1.6,-4,8,-2,11,3,10,5,7);
+ if(t%4===1){rect(-16,-22,32,10,3,cap);rect(-20,-16,40,6,3,cap)}
+ else if(t%4===0){cel(-13,-16,7,6,cap);cel(0,-16,7,6,cap);cel(-6,-16,3,4,sun)}
+ c.restore();c.restore()
+}
+function cityProp(a){
+ switch(a.kind){
+  case 'villa':villa(a);break;
+  case 'step':{
+   at(0,0);c.transform(1,.5,-1,.5,0,0);rect(-21,-15,42,30,5,'#c4523f');rect(-17,-11,34,22,2,'#994638',1,paper);paw(0,1,.91,paper);c.restore();break
+  }
+  case 'neighbor':case 'keeper':
+   citizen(a);if(dist(hero,a)<4.4){letter(a.who,0,-96,17,paper,4,150);cel(21,-75,11,10,paper);label('...',21,-75,14,ink)}
+   break;
+  case 'kiosk':rect(-21,-83,42,82,4,'#e44e3c');rect(-16,-75,32,52,2,'#a6d9df');
+   for(let k=1;k<=3;k++)line(-16,-75+k*13,16,-75+k*13,ink);line(0,-75,0,-23,ink);rect(-24,-96,48,17,3,paper);label('TEL',0,-82,13,ink);break;
+  case 'garden':
+   cel(0,-5,49,20,'#9a6047');cel(0,-9,48,17,'#476953');
+   for(let j=-1;j<2;j++){at(j*23,-10,1.45);prop({kind:'flowers'});c.restore()}break;
+  case 'bench':
+   for(let j of [-1,1])rect(j*25,-44,5,45,2,ink);
+   for(let j=1;j<4;j++)rect(-36,-j*12,72,10,3,'#cd7843');break;
+  case 'fountain':
+   cel(0,-10,57,24,paper);cel(0,-12,49,18,'#60c4d2');rect(-5,-50,10,40,3,'#dae2cf');cel(0,-53,25,9,paper);
+   for(let j of [-1,1]){curve('#99edfb',5,0,-48,12*j,-84,31*j,-68,40*j,-13);oval(40*j,-14,6+3*sin(clock*5),3,white)}
+   break;
+  case 'monument':landmark(a.n);break;
+  case 'fixture':furniture(a);break;
+  case 'runner':at(0,0,.85);figure(a);if(dist(hero,a)>1.6)letter(a.who,0,-98,16,a.scarf,4);c.restore();break;
+  default:cachedProp(a)
+ }
+}
+
+// O endereço da porta determina o interior. A soleira e o NPC sempre têm acesso pelo centro.
+let roomGuest=null,roomExit=null;
+function enterHouse(lot){
+ if(save.step===4||save.step===6)challenge=null;
+ inside=lot;initStreets();region=lot.n;
+ const k=lot.k,code=mix32(k+987);
+ // 22 bits sem repetir combinações de posição e mobiliário entre endereços.
+ const design=(M.imul(k,1973489)+285479)&4194303;
+ roomExit=item('door',6,9);
+ roomGuest=item('keeper',5+(code%3),4,false,{t:lot.t,who:resident(lot)});
+ // Permutações de móveis independentes das coordenadas do visitante.
+ const places=[[2,2],[4,2],[7,2],[10,2],[10,5],[2,6],[9,8],[3,8]];
+ places.forEach(([x,y],i)=>{
+  const style=(i*5+(i<6?((design>>>(16+i))&1):0))%8;
+  const xx=x+((design>>>(i*2))&1),yy=y-((design>>>(i*2+1))&1);
+  item('fixture',xx,yy,true,{style,t:code>>>i,n:lot.n,high:96,wide:37})
+ });
+ Object.assign(hero,{x:6,y:7,walk:false,inv:1,dash:0,swing:0});hero.hp=min(5,hero.hp+1);
+ inputOff();sound(235,.24,680);ttl=0;updateTask();findFocus()
+}
+function leaveHouse(){
+ const doorstep=mat(inside);
+ inside=null;initStreets();Object.assign(hero,{...doorstep,dash:0,inv:1.25,walk:false});
+ stream();inputOff();sound(690,.22,249);ttl=0;updateTask();findFocus()
+}
+function drawRoom(sx,sy){
+ const s=sectors[inside.n],a=inside;
+ box(0,0,W,H,fade('#19334c','#395870',0,H));
+ at(sx(0,0),sy(0,0));c.transform(44,22,-44,22,0,0);
+ box(.35,.35,11.3,9.3,ink);
+ for(let x=1;x<=11;x++)for(let y=1;y<=9;y++){
+  box(x-.5,y-.5,1.01,1.01,(x+y)%2?paper:s.light);
+  box(x-.5,y-.5,1,.026,'#62423435')
+ }
+ box(3.58,2.8,5.35,4.3,s.accent);box(3.72,2.95,5.06,4,paper);box(3.8,3.04,4.9,3.81,s.accent);
+ c.restore();
+ for(let j of [-1,1]){
+  at(sx(.5,.5),sy(.5,.5));
+  c.transform(j,.5,0,1,0,0);
+  const w=j<0?396:484;
+  rect(0,-123,w,123,1,s.light,3);
+  for(let k=0;k<w;k+=22)box(k,-120,2,113,'#96623822');
+  rect(0,-19,w,19,2,s.base);rect(0,-127,w,9,2,ink);
+  for(let k=0;k<3;k++){
+   if(k===1){
+    rect(155,-99,103,62,3,ink);rect(159,-95,95,54,2,paper);
+    if(j===-1)label(business(a),206,-62,16,ink,'center',85);
+    else paw(207,-66,2.2,s.accent)
+   }else littleWindow(48+k*131,-100,44,48)
+  }c.restore()
+ }
+ at(sx(6,9),sy(6,9));rect(-45,-13,90,28,9,ink);label('SAÍDA',0,7,18,sun);c.restore()
+}
+function furniture(a){
+ const s=sectors[a.n],col=paints[a.t%6];
+ switch(a.style){
+ case 0:case 6:
+  rect(-36,-86,72,86,3,'#aa633e',3);
+  for(let j=0;j<3;j++){rect(-31,-80+j*25,62,22,2,'#5c473b');for(let i=0;i<6;i++)rect(i*10-29,j*25-76,8,17,1,paints[(i*7+j+a.t)%6],1)}
+  break;
+ case 1:
+  rect(-39,-46,78,39,10,s.base);rect(-43,-28,86,27,9,col);for(let j of [-1,1])rect(j*36-9,-35,18,30,6,s.base);break;
+ case 2:
+  rect(-18,-27,36,27,5,'#bd6748');for(let i=0;i<5;i++){at(0,-27,1,(i-2)*.58);cel(0,-18,9,23,i%2?'#26785b':'#86be53');c.restore()}break;
+ case 3:
+  rect(-36,-34,72,36,2,'#92553e');cel(0,-32,44,18,'#ffcf82');cel(0,-42,19,8,paper);fish(0,-50,.68);break;
+ case 4:
+  rect(-22,-89,44,89,6,col);towerClock(0,-64,19);line(0,-43,0,-17,ink);cel(0,-16,8,8,sun);break;
+ case 5:
+  rect(-30,-45,60,45,2,s.base);rect(-38,-86,76,49,7,ink);rect(-32,-81,48,39,6,'#89dddd');paw(-9,-62,1.56,ink);
+  for(let j=0;j<2;j++)cel(26,-74+j*19,5,5,sun);break;
+ case 7:
+  rect(-27,-62,54,63,6,'#a96847');rect(-29,-44,58,32,3,paper);rect(-26,-59,52,17,3,white);rect(-30,-30,60,30,4,s.accent);break
+ }
+}
+function findFocus(){
+ focus=null;
+ if(inside){
+  if(dist(hero,roomGuest)<2.65)focus={text:'CONVERSAR',kind:'talk',a:roomGuest};
+  else focus={text:'VOLTAR À RUA',kind:'out'};
+  return
+ }
+ let minD=2.2;
+ for(const a of objects){
+  if(a.kind!=='step'&&a.kind!=='neighbor')continue;
+  const d=dist(hero,a);
+  if(d<minD&&clear(hero,a)){
+   minD=d;focus={text:a.kind==='step'?'ENTRAR':'CONVERSAR',kind:a.kind,a}
+  }
+ }
+}
+function interact(){
+ if(mode!=='city'||!focus)return;
+ if(focus.kind==='step')enterHouse(focus.a.lot);
+ else if(focus.kind==='out')leaveHouse();
+ else speak(focus.a)
+}
+
+// Campanha • O último minuto
+const saveKey='catwanted.aurora.1';
+let save={step:0,coast:0,rail:0,visited:0,best:0,medals:0,stamps:0},taken=new Set(),dialog,task,challenge,hasStore=false;
+function restore(v){
+ if(!v||typeof v!=='object')return;
+ for(const k of Object.keys(save))if(Number.isFinite(v[k])&&v[k]>=0&&v[k]<10000000)save[k]=v[k];
+ save.step=clamp(floor(save.step),0,8)
+}
+try{restore(JSON.parse(localStorage.getItem(saveKey)));hasStore=true}catch{}
+if(parent!==window){
+ addEventListener('message',e=>{
+  if(e.source===parent&&e.origin==='https://varda.invalid'&&e.data?.type==='cw-save-data'){
+   if(state==='intro')restore(e.data.value);hasStore=true
+  }
+ });
+ parent.postMessage({type:'cw-load'},'https://varda.invalid')
+}
+function writeSave(){
+ try{localStorage.setItem(saveKey,JSON.stringify(save))}catch{}
+ if(parent!==window)parent.postMessage({type:'cw-save',value:{...save}},'https://varda.invalid')
+}
+const chapters=[
+ [5,'Carta de amanhã','Entre no Correio e fale com Nena.','A última carta de Pipa veio sem selo. A marca da roda no papel é do bonde 13. Siga os rastros azuis até o bilhete!'],
+ [5,'Fora do horário','Siga a trilha do bilhete azul.'],
+ [0,'O sinal do cais','Procure Luzia na Capitania.','Pipa me ensinou a chamar o bonde na neblina. Ouça os apitos! Primeiro o curto, depois o longo, por último dois toques.'],
+ [10,'Rádio clandestina','Sintonize o rádio de Lira.','O fiscal travou a torre no minuto em que fechou o bairro da sua irmã. Ouvi a voz dela no chiado. Tente a frequência que bate com o horário da carta.'],
+ [10,'Defenda a voz','Proteja a antena da patrulha.'],
+ [11,'A rua que sumiu','Encontre Íris no Arquivo.','Os mapas antigos mostram uma rua sob a estação. Pipa ficou para trás segurando a porta do último vagão. O fiscal levou a manivela do relógio.'],
+ [13,'Fiscal Ferrugem','Recupere a manivela do fiscal.'],
+ [5,'Um minuto inteiro','Volte ao Correio para dar corda.','Girei a manivela. Ao primeiro tique veio o bonde. Ao segundo, uma gatinha de lenço azul pulou pela janela…'],
+ [5,'O tempo voltou','Explore a cidade livremente.']
+];
+function talk(who,text,next,accept='CONTINUAR',person=null){
+ dialog={who,text,next,accept,person};change('story')
+}
+function finishStep(k){
+ save.step=k;challenge=null;actors=[];shots=[];puffs=[];jingle([554,740,880]);writeSave();updateTask()
+}
+function advance(k){
+ finishStep(k);change('play');say(chapters[k][1],1.6)
+}
+function speak(a){
+ const part=save.step,s=sectors[region];
+ if(inside&&inside.central&&inside.q===0&&region===task[0]&&[0,2,3,5,7].includes(part)){
+  talk(a.who,task[3],()=>{
+   if(part===2||part===3){challenge={keys:[],invalid:false};change('tune')}
+   else if(part===7){
+    talk('Pipa','Você demorou um minuto inteiro! Eu trouxe o seu prato favorito. Só preciso que você devolva a frigideira.',()=>{
+     finishStep(8);change('ending')
+    },'VER O FINAL',{t:21})
+   }else advance(part+1)
+  },part===2?'TOCAR A SIRENE':part===3?'AJUSTAR O RÁDIO':'CONTINUAR',a);return
+ }
+ const stories=[
+  'Tem pão quentinho no balcão. Leve um para a caminhada.',
+  'Ao ouvir uma sirene, use a esquiva. E, se faltar coragem, use a frigideira.',
+  'Guardei um postal para você. Colecione os carimbos dos dezesseis distritos.',
+  'Os tapetes vermelhos são a entrada. Não precisa bater, a porta está aberta.',
+  'Você já viu o farol piscar? Tem alguém respondendo lá do outro lado.',
+  'Deixei uma tigela de leite na janela. Tem gosto de infância.',
+  'Os corredores se encontram no terminal. Eles treinam até em dia de chuva.',
+  'Um passeio de metrô vale mais que mil bolhas nas patas.'
+ ];
+ let text=inside?stories[inside.style]:s.hint;
+ if(inside){
+  if(inside.central&&!inside.q)text=s.hint;
+  else text+=' '+s.hint+' Este é o quarteirão '+(1+floor(inside.k/4))+'.';
+  hero.hp=5
+ }
+ if(!(save.stamps&(1<<region))){
+  save.stamps|=1<<region;writeSave();text+=' Carimbo de '+s.name+' recebido!'
+ }
+ talk(a.who,text,()=>change('play'),'ATÉ MAIS',a)
+}
+function tune(k){
+ let code=save.step===2?[0,1,2]:[2,3,5,9];
+ if(k!==code[challenge.keys.length]){challenge.keys=[];challenge.invalid=true;sound(145,.23,70);return}
+ challenge.keys.push(k);challenge.invalid=false;sound([410,510,623][k]||777,k===1?.63:.2,410+k*73);
+ if(save.step===2&&k===2)sound(630,.16,630,'triangle',.12,.21);
+ if(challenge.keys.length===code.length){
+  if(save.step===2)talk('Voz no nevoeiro','Aqui é Pipa! Meu bonde está preso entre dois minutos. Procure a Lira na rádio. A senha está na minha carta.',()=>advance(3),'IR À RÁDIO');
+  else talk('Lira','É ela! A patrulha vem cortar a transmissão. Volte à rua, siga a seta e aguente 18 segundos perto da antena.',()=>advance(4),'VAMOS LÁ')
+ }
+}
+function trail(){
+ let p=hubPoint(5),b=hubPoint(5,1,1);
+ return [pos(p.x+11,p.y),pos(b.x,p.y+8),pos(b.x,b.y),pos(p.x+6,b.y)]
+}
+function missionGoal(){
+ let k=save.step;
+ if(k===1)return trail()[challenge?.index||0];
+ if(k===4)return hubPoint(10,1,0);
+ if(k===6)return hubPoint(13,0,1);
+ return mat(getHQ(chapters[k][0]))
+}
+function updateTask(){
+ task=chapters[save.step];objective=missionGoal();
+ if(inside){
+  let special=[0,2,3,5,7].includes(save.step)&&inside.central&&!inside.q&&inside.n===task[0];
+  target=special?roomGuest:roomExit
+ }else target=objective;
+ route=null
+}
+function goStation(n,custom=null){
+ inside=null;initStreets();challenge=null;inputOff();const h=hub(n),p=custom||point(h.i,h.j);
+ Object.assign(hero,{x:p.x+1,y:p.y+6,walk:false,hp:5,dash:0,inv:1.4,hit:0});
+ stream();updateTask();findFocus();change('play');ttl=0;shake=0;jingle([349,523,659])
+}
+function beginCity(){
+ reset();mode='city';taken.clear();goStation(chapters[save.step][0]);
+ if(save.step===0)talk('Pipa  •  23h59','Mano, se está lendo isto, meu bonde ainda não chegou. Todo relógio de Porto Bigode pula de 23h58 para meia-noite. Estou presa no minuto que falta. Mostre esta carta à Nena, no Correio.',()=>change('play'),'PROCURAR NENA',{t:21})
+}
+function cityTick(dt){
+ if(!inside)stream();
+ findFocus();
+ if(inside)return;
+ for(const a of objects)if(a.parcel!==undefined&&!a.gone&&dist(a,hero)<.98){
+  if(a.kind==='milk'&&hero.hp===5)continue;
+  if(a.kind==='milk')hero.hp=min(5,hero.hp+2);else loot++;
+  a.gone=true;taken.add(a.parcel);sound(730,.16,1250)
+ }
+ const d=dist(hero,objective);
+ if(save.step===1&&d<1.65){
+  if(!challenge)challenge={index:0};
+  sound(490,.25,720+challenge.index*180);
+  if(++challenge.index>=4){
+   finishStep(2);talk('Bilhete perfurado','Linha 13. Destino apagado. No verso, Pipa desenhou o farol do Cais do Sal. Use o mapa para trocar de distrito.',()=>change('play'),'ABRIR MAPA');
+   dialog.next=()=>openMap()
+  }else updateTask()
+ }else if(save.step===4){
+  if(!challenge&&d<2.9)challenge={left:18,wave:0};
+  if(!challenge)return;
+  if(d<4.6)challenge.left-=dt;
+  if(challenge.left<=18-challenge.wave*5&&challenge.wave<4){
+   const p=objective,j=challenge.wave++%2?1:-1;
+   dog(p.x+6*j,p.y,false,true);dog(p.x,p.y-5*j,challenge.wave===4,true)
+  }
+  if(challenge.left<=0){
+   finishStep(5);talk('Pipa','O fiscal está mentindo. Vá ao Arquivo na Vila das Letras. A Íris conhece a rua que ele riscou do mapa!',()=>openMap(),'ABRIR MAPA')
+  }
+ }else if(save.step===6&&d<7){
+  if(!challenge){
+   const a=dog(objective.x,objective.y,true,true);
+   a.hp=a.max=360;a.chief=true;challenge={chief:a,reinforced:false}
+  }
+  if(challenge.chief.hp<190&&!challenge.reinforced){
+   challenge.reinforced=true;dog(objective.x+4,objective.y,false,true);dog(objective.x-4,objective.y,false,true)
+  }
+ }
+ if(save.step===6&&challenge?.chief.hp<=0){
+  finishStep(7);
+  talk('Fiscal Ferrugem','Eu só queria chegar em casa um minuto mais cedo… Leve a manivela à Nena. E não conte a ninguém que perdi para uma bola de pelo!',()=>openMap(),'ABRIR MAPA')
+ }
+}
+
+// Copa local. Os adversários passam pelos mesmos controles e têm ritmos diferentes.
+let race=null,raceChoice=0,roundOne=null;
+const racers=['Pimenta','Nuvem','Canela'],jerseys=['#f38bb3','#88ecff','#ffd559'];
+const timeLabel=s=>floor(s/60)+':'+(floor(s)%60+'').padStart(2,'0')+'.'+(floor((s+.000001)*100)%100+'').padStart(2,'0');
+function startRace(players,second=false){
+ if(!second)roundOne=null;
+ reset();mode='race';inside=null;initStreets();
+ let n=[9,0,14][raceChoice],h=hub(n),p=point(h.i,h.j);
+ const path=[
+  [[1,0],[2,0],[2,1],[1,1],[1,2],[0,2],[0,1],[0,0]],
+  [[0,-1],[1,-1],[1,-2],[2,-2],[2,-1],[2,0],[1,0],[0,0]],
+  [[-1,0],[-1,-1],[-2,-1],[-2,0],[-2,1],[-1,1],[0,1],[1,1],[1,0],[0,0]]
+ ][raceChoice].map(([dx,dy])=>point(h.i+dx,h.j+dy));
+ race={n,path,time:-3,checkpoint:0,players,second,record:false,runners:racers.map((who,i)=>({
+  who,...p,face:1,poster:true,kind:'runner',empty:true,hp:1,walk:true,scarf:jerseys[i],checkpoint:0,
+  speed:[4.28,4.67,3.89][i],delay:i*.15,finish:0
+ }))};
+ Object.assign(hero,p,{empty:true});target=path[0];stream();change('play')
+}
+function raceTick(dt){
+ const r=race;r.time+=dt;
+ if(r.time<0)return;
+ for(let a of r.runners){
+  if(a.finish||a.delay>r.time)continue;
+  let p=r.path[a.checkpoint],d=dist(a,p);
+  if(d<.14){if(++a.checkpoint>=r.path.length){a.finish=r.time;a.walk=false}continue}
+  let speed=(a.speed+.2*sin(r.time*2+a.delay*10))*dt;
+  move(a,(p.x-a.x)*speed/d,(p.y-a.y)*speed/d)
+ }
+ if(dist(hero,target)<1.7){
+  jingle([555,835],.05);effect(hero,'word',sun,.5,95,'VAI!');
+  if(++r.checkpoint<r.path.length){target=r.path[r.checkpoint];route=null}
+  else{
+   const cs=round(r.time*100),key=['best','coast','rail'][raceChoice];
+   r.record=!save[key]||cs<save[key];if(r.record)save[key]=cs;
+   r.place=1+r.runners.filter(a=>a.finish&&a.finish<r.time).length;
+   if(r.place===1)save.medals|=1<<raceChoice;
+   writeSave();jingle([392,523,659,784,1046]);change('podium')
+  }
+ }
+}
+function position(){
+ const remaining=a=>dist(a,race.path[a.checkpoint]||target);
+ return 1+race.runners.filter(a=>a.checkpoint>race.checkpoint||a.checkpoint===race.checkpoint&&remaining(a)<dist(hero,target)).length
+}
+function cupPanel(){
+ const x=W/2,y=H/2,titles=['Volta do Parque','Curvas do Cais','Expresso a Vapor'];
+ if(state==='cup'){
+  titleText('Copa de Porto Bigode',x,y-142,42,sun,540);
+  label('Passe pelos arcos em ordem. Use a esquiva para ganhar velocidade.',x,y-102,18,ink);
+  titles.forEach((name,i)=>{
+   let best=save[['best','coast','rail'][i]],u=x-217+i*217;
+   rect(u-100,y-72,200,120,18,raceChoice===i?sun:'#fae3ad',3);
+   label(name,u,y-31,21,ink);label(best?timeLabel(best/100):'Sem tempo',u,y+3,22,ink);
+   label((8+(i===2?2:0))+' arcos'+((save.medals>>i)&1?'  •  OURO':''),u,y+29,16,ink);zone('circuit'+i,u,y-13,201,122)
+  });
+  button('solo',x-149,y+103,274,55,'VS. 3 RIVAIS CPU',scarlet,21,'play');
+  button('duo',x+149,y+103,275,55,'2 POR TURNOS',teal,22,'play');
+  label('No modo de dois, cada um corre uma vez no mesmo celular.',x,y+168,17,ink)
+ }else{
+  const pass=race.players===2&&!race.second;
+  let heading=pass?'Vez do jogador 2':race.second?(roundOne===round(race.time*100)?'Empate!':roundOne<round(race.time*100)?'Jogador 1 venceu!':'Jogador 2 venceu!'):race.place+'º lugar';
+  titleText(heading,x,y-132,54,sun,520);label(titles[raceChoice],x,y-77,26,ink);
+  label((race.second?'J1  '+timeLabel(roundOne/100)+'     J2  ':pass?'J1   ':'Tempo   ')+timeLabel(race.time),x,y-4,44,ink);
+  label(pass?'Passe o celular para o próximo piloto.':race.record?'Novo recorde local!':'Melhor tempo local   '+timeLabel(save[['best','coast','rail'][raceChoice]]/100),x,y+43,23,ink);
+  button(pass?'second':'again',x,y+102,300,55,pass?'INICIAR TURNO':'CORRER DE NOVO',scarlet,22,'play');
+  button('cup',x,y+165,226,45,'CIRCUITOS',teal,20)
+ }
+}
+
+let selectSector=5,postal='';
+const totalBits=n=>n.toString(2).split('1').length-1;
+function openMap(){selectSector=region;change('map')}
+function showAtlas(){
+ const x=W/2,y=H/2;
+ label('Metrô de Porto Bigode',x-216,y-157,27,ink);button('address',x+28,y-166,174,42,'ENDEREÇOS',sun,18);
+ for(let s of sectors){
+  const u=x-330+(s.n%4)*128,v=y-91+floor(s.n/4)*76;
+  rect(u-60,v-34,120,68,11,s.light,s.n===selectSector?4:1.7,s.n===selectSector?red:ink);
+  if(s.n===region)paw(u-42,v-15,.95,ink);
+  if(s.n===task[0]&&save.step<8)star(u+41,v-15,11,red);
+  if(save.stamps&(1<<s.n))label('OK',u,v-12,13,ink);
+  label(s.name,u,v+12,16.5,ink,'center',109);zone('trip'+s.n,u,v,124,73)
+ }
+ label('Pata = você     •     Estrela = missão     •     OK = carimbo',x-138,y+192,16,ink);
+ const a=sectors[selectSector],u=x+254;
+ rect(u-131,y-151,262,173,18,a.light);
+ at(u,y-18,.58);landmark(a.n);c.restore();
+ label(a.name,u,y-122,23,ink);label(a.mark,u,y+10,17,ink);
+ button('board',u,y+60,232,45,'VIAJAR',teal,20,'play');button('objective',u,y+122,239,50,save.step<8?'IR À MISSÃO':'IR AO CENTRO',scarlet,20,'paw');
+ label(totalBits(save.stamps)+'/16 carimbos',u,y+180,20,ink)
+}
+function paragraph(t,x,y,width,size=21,leading=27){
+ c.font=size+'px Lilita,sans-serif';
+ let line='';
+ for(let w of t.split(' ')){
+  if(c.measureText(line+w).width>width){label(line,x,y,size,ink,'left',width);line='';y+=leading}
+  line+=w+' '
+ }
+ label(line,x,y,size,ink,'left',width)
+}
+function extraPanel(){
+ const x=W/2,y=H/2;
+ street(22);box(0,0,W,H,'#102037a8');
+ let atlas=state==='map',w=atlas?832:736;
+ rect(x-w/2,y-206,w,425,32,ink,3);rect(x-w/2,y-213,w,425,32,paper,4);
+ if(atlas)showAtlas();
+ if(state==='address')addressBook();
+ if(state==='cup'||state==='podium')cupPanel();
+ if(state==='story'){
+  at(x-244,y-14);cel(0,0,87,87,sun,4);c.translate(0,64);c.scale(1.78,1.78);
+  if(dialog.who.startsWith('Pipa')){at(0,0,.81);figure({poster:true,hp:1,face:1,empty:true,scarf:'#4786cc'});c.restore()}else if(dialog.person)citizen(dialog.person);else if(dialog.who==='Fiscal Ferrugem')figure({boss:true,extra:true,hp:1,face:1,empty:true});else paw(0,-33,2.8,ink);
+  c.restore();
+  label('O MINUTO ROUBADO     /     '+(min(save.step+1,8))+' DE 8',x,y-161,19,'#aa4631');
+  titleText(dialog.who,x+73,y-89,38,sun,416);
+  paragraph(dialog.text,x-129,y-37,439,21,26);
+  button('next',x,y+158,279,52,dialog.accept,scarlet,21,'next')
+ }
+ if(state==='tune'){
+  let horn=save.step===2;
+  titleText(horn?'Sirene do farol':'Rádio Bigode',x,y-142,41,sun,460);
+  label(horn?'Toque na ordem que Luzia ensinou.':'Digite o horário no cartão de Pipa.',x,y-91,21,ink);
+  label(challenge.invalid?'Tente outra vez':horn?'Curto, longo e dois toques':'As horas vêm antes dos minutos',x,y-53,19,'#a54638');
+  let seq=horn?['CURTO','LONGO','DUPLO']:['0','1','2','3','4','5','6','7','8','9'];
+  label(challenge.keys.map(k=>seq[k]).join('   ')||'• • •',x,y+4,27,ink);
+  seq.forEach((s,i)=>button('note'+i,x+(i%(horn?3:5)-(horn?1:2))*(horn?175:104),y+66+floor(i/5)*62,horn?154:84,49,s,teal,20))
+ }
+ if(state==='ending'){
+  titleText('23h59',x,y-123,64,sun,320);
+  label('O último bonde voltou.',x,y-70,31,ink);
+  paragraph('Pipa abre um café na Estação Treze. A cada noite, as portas ficam abertas por um minuto a mais. Na primeira mesa há um lugar reservado para você.',x-273,y-7,555,23,32);
+  button('explore',x,y+148,290,56,'EXPLORAR A CIDADE',scarlet,21)
+ }
+ if(['tune','cup','map','podium','address'].includes(state)){
+  const u=x+w/2-39,v=y-179;cel(u,v,19,19,scarlet);
+  for(let j of [-1,1])line(u-6,v-6*j,u+6,v+6*j,paper,3);
+  zone('dismiss',u,v,52,52)
+ }
+}
+function gameBar(){
+ let x=W/2;
+ if(mode==='race'){
+  rect(x-187,16,374,52,22,paper,3);
+  label(position()+'º',x-148,51,26,ink);
+  label(timeLabel(max(0,race.time)),x-18,51,26,ink);
+  label(race.checkpoint+'/'+race.path.length,x+128,51,23,ink);
+  rect(24,16,144,50,19,ink);label(race.second?'JOGADOR 2':race.players===2?'JOGADOR 1':'COPA LOCAL',97,48,18,sun);
+  if(race.time<0)titleText(''+M.ceil(-race.time),x,H*.5,120,sun,150)
+ }else{
+  rect(18,15,160,53,19,ink);for(let i=0;i<5;i++)heart(42+i*28,43,hero.hp>i);
+  let k=save.step,far=!inside&&dist(hero,target)>120;
+  let info=inside?(target===roomGuest?'Fale com '+roomGuest.who:'Use a saída para voltar à rua'):far?'Abra o mapa e toque em IR À MISSÃO':task[2];
+  if(k===4&&challenge)info=dist(hero,objective)<4.6?'Defenda a antena por mais '+M.ceil(challenge.left)+' s':'Volte ao círculo da antena';
+  if(k===6&&challenge)info='Ferrugem   '+max(0,M.ceil(challenge.chief.hp/3.6))+'%';
+  if(k===1&&challenge)info='Trilha do bilhete   '+challenge.index+' / 4';
+  rect(x-178,12,356,65,19,paper,3);label(inside?business(inside)+'  /  '+resident(inside):sectors[region].name,x,37,22,ink);
+  label(info,x,62,17,'#973b30','center',337);
+  if(!inside){
+   button('map',W-156,41,118,47,'MAPA',far?scarlet:teal,20);
+   if(far){star(W-211,22,13,sun)}
+  }
+  if(inside&&focus?.kind==='talk')button('leave',W-152,H-122,176,45,'SAIR DA CASA',paper,18);
+  if(focus)button('use',W-151,H-205,199,49,focus.text,scarlet,19,'paw');
+  if(!inside&&save.step===8)label('Patrulhas vencidas   '+score,x,104,18,ink)
+ }
+}
+function cityMarkers(sx,sy){
+ if(mode==='city'&&save.step===8&&!inside)return;
+ const x=sx(target.x,target.y),y=sy(target.x,target.y);
+ if(x< -115||x>W+115||y< -75||y>H+145)return;
+ at(x,y);
+ if(mode==='city'&&!inside&&save.step===1){
+  at(0,-44+sin(clock*5)*6,1,-.18);rect(-20,-11,40,22,4,'#48bce4');line(-6,-10,-6,9,ink);label('13',7,6,15,ink);c.restore()
+ }
+ if(mode==='race'){
+  for(let j of [-1,1]){rect(j*65-4,-112,8,112,3,ink);cel(j*65,0,11,6,sun)}
+  for(let i=-5;i<5;i++)for(let j=0;j<2;j++)box(i*13,-116+j*11,13,11,(i+j)%2?paper:ink);
+  letter(''+(race.checkpoint+1),0,-101,25,sun,4)
+ }else{
+  let r=(save.step===4&&!inside?4.55:1.18)*56;
+  c.beginPath();c.ellipse(0,0,r,r*.5,0,0,PI*2);outline(4,sun);
+  if(dist(hero,target)>1.2){
+   at(0,-60+sin(clock*5)*6);cutout(sun,-13,-9,0,3,13,-9,8,-15,0,-8,-8,-15);c.restore()
+  }
+ }
+ c.restore()
+}
+function addressBook(){
+ const x=W/2,y=H/2,n=Number(postal)-1,valid=n>=0&&n<N*N;
+ label('Táxi do bairro',x,y-153,38,ink);
+ label('Você está no quarteirão '+(local+1)+'. Escolha um número de 1 a 1.048.576.',x,y-104,19,ink);
+ rect(x-225,y-79,450,54,15,ink);
+ label(valid?sectors[worldRegion(n%N,floor(n/N))].name+'   /   '+postal:(postal?'Número fora da cidade':'Digite o quarteirão'),x,y-44,23,paper);
+ for(let i=0;i<10;i++)button('digit'+i,x+(i%5-2)*84,y+13+floor(i/5)*56,73,41,''+i,teal,23);
+ button('random',x-169,y+151,168,53,'SURPRESA',sun,19);
+ button('erase',x+2,y+151,142,53,'APAGAR',paper,18);
+ if(valid)button('goPostal',x+166,y+151,148,53,'VIAJAR',scarlet,21)
+}
+
 // Regras da perseguição. Movimento e colisão são calculados no chão, antes da projeção.
 const weapons=[
  {name:'Frigideira',delay:.39,reach:1.85,text:'Empurra a patrulha',color:sun},
@@ -654,6 +1447,7 @@ function dog(x,y,boss=false,hunter=false){
  actors.push(a);return a
 }
 function reset(){
+ mode="event";inside=focus=race=challenge=null;tileAtlas.clear();
  seed=84;vehicle=stealing=null;vanTimer=4.7;populate();actors=[];fx=[];shots=[];puffs=[];route=null;nextTurn=null;
  score=ttl=shake=caught=loot=elapsed=dust=alertTime=0;
  hero={x:12,y:20,hp:5,face:1,dash:0,rest:0,hit:0,inv:0,combo:0,dx:.707,dy:-.707,weapon:0,reload:[0,0,0],swing:0};
@@ -666,7 +1460,9 @@ function chooseTarget(){
  route=null
 }
 function free(x,y,r=.29){
- if(x<=0||x>=limit||y<=0||y>=limit)return false;
+ if(inside){if(x<1||x>11||y<1||y>9)return false}
+ else if(mode==='event'){if(x<=0||x>=limit||y<=0||y>=limit)return false}
+ else if(x<2||y<2||x>ax.end+1||y>ay.end+1)return false;
  for(const u of [-r,r])for(const v of [-r,r])if(blocks.has(id(x+u,y+v)))return false;
  return true
 }
@@ -687,22 +1483,24 @@ function move(a,x,y){
 }
 // Um só mapa de distâncias atende à bússola e a todos os perseguidores.
 function pathMap(){
+ if(inside)return; if(urban()){nearbyPaths();return}
  const source=id(hero.x,hero.y);
  if(route&&route.source===source)return;
- const parent=new Int16Array(4200),q=[source];parent[source]=source;
+ const parent=new Map(),q=[source];parent.set(source,source);
  for(let i=0;i<q.length;i++){
-  const k=q[i];for(const p of [k+1,k-1,k+100,k-100]){
-   if(parent[p]||blocks.has(p))continue;
-   parent[p]=k;q.push(p)
+  const k=q[i];for(const p of [k+1,k-1,k+STRIDE,k-STRIDE]){
+   if(parent.has(p)||blocks.has(p))continue;
+   parent.set(p,k);q.push(p)
   }
  }
  route={source,parent,turns:[]};
  let k=id(target.x,target.y);
- while(parent[k]&&k!==source){
-  route.turns.push(pos(k%100,floor(k/100)));k=parent[k]
+ while(parent.has(k)&&k!==source){
+  route.turns.push(pos(k%STRIDE,floor(k/STRIDE)));k=parent.get(k)
  }
 }
 function guide(){
+ if(inside)return target; if(urban())return streetGuide();
  pathMap();
  if(clear(hero,target,.3))return target;
  for(const p of route.turns)if(dist(p,hero)<9&&clear(hero,p,.3))return p;
@@ -723,6 +1521,7 @@ function hit(a,damage,stun,force,origin){
  if(a.hp<=0){a.ko=a.hunter?8:12;a.stun=0;score++;a.walk=false}
 }
 function swing(){
+ if(mode==="race"||inside)return;
  const h=hero,i=h.weapon,w=weapons[i];
  if(h.reload[i]>0||h.dash>0||h.swing>.065)return;
  h.swing=.21;h.reload[i]=w.delay;
@@ -812,8 +1611,8 @@ function patrol(dt){
    if(d<.88)continue;
    aim=h;speed=(a.boss?2.5:2.1)+caught*.36+(a.hunter?.28:0);
    if(!sight&&!clear(a,h,.29)){
-    const k=route.parent[id(a.x,a.y)];
-    if(k)aim=pos(k%100,floor(k/100));
+    const k=route.parent.get(id(a.x,a.y));
+    if(k)aim=pos(k%STRIDE,floor(k/STRIDE));
     if(!clear(a,aim,.28))aim=pos(round(a.x),round(a.y))
    }
   }else{
@@ -916,6 +1715,7 @@ function pickup(rateStep){
  }
 }
 function update(dt){
+ if(mode==='race'&&race.time<0){raceTick(dt);return}
  const h=hero;elapsed+=dt;ttl-=dt;shake=max(0,shake-32*dt);alertTime-=dt;dust-=dt;
  let u=stick?stick.u:0,v=stick?stick.v:0;
  u+=+(keys.KeyD||keys.ArrowRight||0)-(keys.KeyA||keys.ArrowLeft||0);
@@ -934,9 +1734,11 @@ function update(dt){
  move(h,h.dx*speed*dt,h.dy*speed*dt);
  if(speed&&dust<=0){dust=.11;effect(h,'dust',paper,.34,3)}
  if(keys.Space||Object.values(press).includes('attack'))swing();
- pathMap();project(dt);patrol(dt);traffic(dt);
+ if(urban())stream();
+ if(mode==='race'){raceTick(dt);fx=fx.filter(f=>(f.t-=dt)>0);return}
+ if(!inside){pathMap();project(dt);patrol(dt);if(mode==='event')traffic(dt)}
  if(h.hp<=0){change('dead');jingle([392,330,294,196],.15);return}
- pickup(dt);fx=fx.filter(f=>(f.t-=dt)>0)
+ if(mode==='city')cityTick(dt);else pickup(dt);fx=fx.filter(f=>(f.t-=dt)>0)
 }
 
 // Abertura • trilha e poses usam a mesma linha do tempo, inclusive ao pular.
@@ -1024,7 +1826,7 @@ function marquee(){
  let x=W/2,y=H/2,cx=x+164;
  street(clock*21);
  const left=x-194;
- at(left-101,y+158,.73,-.085);comicVan(0,0,1,clock,false);c.restore();
+ at(left-111,y+178,.77,-.085);landmark(13);c.restore();
  at(left,y-51,1,-.13);
  cel(0,0,139,139,paper,5);cel(0,0,130,130,'#ffb839',3);
  c.save();c.beginPath();c.arc(0,0,128,0,PI*2);c.clip();
@@ -1040,11 +1842,14 @@ function marquee(){
  titleText('WANTED',0,54,86,sun,365);
  for(let j of [-1,1]){star(j*123,-52,19,ink);star(j*123,-52,14,sun)}
  c.restore();
- at(cx,y-15,1,-.035);rect(-134,-15,268,32,6,ink);label('FUGA DA CARROCINHA',0,8,21,paper);c.restore();
- button('start',cx,y+44,299,59,'START',scarlet,33,'play');
- button('settings',cx,y+111,280,51,'CONFIGURAÇÕES',paper,22,'gear');
- button('exit',cx,y+171,222,46,'SAIR',teal,21,'exit');
- letter('v0.4.0',52,H-20,16,paper,3)
+ at(cx,y-15,1,-.035);rect(-134,-15,268,32,6,ink);label('PORTO BIGODE',0,8,21,paper);c.restore();
+
+ button('city',cx,y+39,317,53,save.step?'CONTINUAR':'JOGAR HISTÓRIA',scarlet,24,'play');
+ button('cup',cx-82,y+104,153,49,'COPA',sun,22);
+ button('events',cx+82,y+104,153,49,'EVENTOS',teal,21);
+ button('settings',cx-49,y+165,218,46,'CONFIGURAÇÕES',paper,18);
+ button('exit',cx+115,y+165,85,46,'SAIR',paper,17);
+ letter('v0.5.0',52,H-20,16,paper,3)
 }
 
 // Projeção, transparência de fachadas e efeitos de impacto.
@@ -1053,14 +1858,15 @@ function scene(){
  const X=W/2+r*(M.random()-.5),Y=H*.55+r*(M.random()-.5);
  const sx=(x,y)=>X+grid*(x-y-h.x+h.y),sy=(x,y)=>Y+grid*(x+y-h.x-h.y)/2;
  const radius=M.ceil(W/(grid*4)+H/(grid*2))+3;
- for(let x=floor(h.x)-radius;x<=h.x+radius;x++)for(let y=floor(h.y)-radius;y<=h.y+radius;y++){
+ if(inside)drawRoom(sx,sy);
+ else for(let x=floor(h.x)-radius;x<=h.x+radius;x++)for(let y=floor(h.y)-radius;y<=h.y+radius;y++){
   let u=sx(x,y),v=sy(x,y);
   if(u< -46||v< -24||u>W+46||v>H+24)continue;
-  if(x<0||y<0||x>limit||y>limit){
+  if(urban())worldFloor(x,y,u,v);else if(x<0||y<0||x>limit||y>limit){
    poly('#509366',u-46,v,u,v-24,u+46,v,u,v+24)
   }else ground(x,y,u,v)
  }
- roadWarning(sx,sy);
+ if(mode!=='event')cityMarkers(sx,sy);else roadWarning(sx,sy);
  for(const a of objects)if(a.kind==='fish'&&!a.gone){
   const x=sx(a.x,a.y),y=sy(a.x,a.y);
   oval(x,y,90,45,'#ffe25445');c.beginPath();c.ellipse(x,y,90,45,0,0,2*PI);outline(3,'#fff2ad');
@@ -1081,9 +1887,12 @@ function scene(){
   oval(sx(f.x,f.y)+f.rot*10,sy(f.x,f.y)-9*(1-t),t*11,t*6,paper)
  }
  const visible=[];
- for(const a of [...objects,...actors,h]){
-  if(a.gone)continue;
+ for(const a of [...objects,...actors,...(mode==='race'?race.runners:[]),h]){
+  if(a.gone||a.kind==='door')continue;
   let x=sx(a.x,a.y),y=sy(a.x,a.y);
+  if(a.kind==='runner'){
+   let i=race.runners.indexOf(a);x+=[-42,42,0][i];y+=[-7,7,-36][i]
+  }
   if(x< -175||x>W+175||y< -88||y>H+265)continue;
   visible.push({a,x,y,z:y+(a===h?1:0)})
  }
@@ -1092,14 +1901,15 @@ function scene(){
  for(const {a,x,y} of visible){
   at(x,y);
   let actor=!a.kind;
-  const top=a.kind==='house'?165-(x<X?.04:.43)*abs(x-X):a.high;
+  const top=['villa','house'].includes(a.kind)?165-(x<X?.04:.43)*abs(x-X):a.high;
+  if(a.kind==='runner'&&dist(a,h)<.73)c.globalAlpha=.50;
   if(!actor&&a.kind!=='rush'&&top&&y>Y-4&&y-Y<top+6&&abs(x-X)<(a.wide||20)+17)c.globalAlpha=.24;
-  if(!actor&&a.kind==='house')oval(0,18,141,62,'#18263533');
+  if(!actor&&['villa','house'].includes(a.kind))oval(0,18,141,62,'#18263533');
   else if(!['van','flowers','picnic','fence'].includes(a.kind))oval(0,2,a.kind==='treat'?10:actor?24:22,actor?9:8,'#192b394a');
   if(actor){
    if(a===h&&a.inv>0&&sin(clock*32)<0)c.globalAlpha=.6;
    figure(a)
-  }else cachedProp(a);
+  }else if(mode!=='event')cityProp(a);else cachedProp(a);
   c.restore()
  }
  for(const b of shots){
@@ -1153,6 +1963,7 @@ function heart(x,y,full){
 function hud(){
  const h=hero;
  // Informações essenciais sem cobrir a área da perseguição.
+ if(mode!=="event")gameBar();else{
  rect(19,16,202,52,23,ink);
  for(let i=0;i<5;i++)heart(41+i*23,43,h.hp>i);
  line(151,28,151,56,'#ffffff33');paw(169,43,1,sun);label(loot,198,49,20,paper);
@@ -1164,10 +1975,11 @@ function hud(){
   let x=W-188+j*35,y=42;
   at(x,y,1,-clock*2-.315);star(0,0,15+(alertTime>0&&j===caught-1?sin(clock*12)*2:0),j<caught?sun:'#51637a');c.restore()
  }
+ }
  cel(W-47,42,24,24,paper,3);
  for(let j of [-1,1])rect(W-47+j*5-2.6,33,5.2,18,2,ink,0);
  zone('pause',W-47,42,62,62,true);
- if(opts.guide&&dist(hero,target)>1.68){
+ if((mode==='race'||opts.guide)&&!(mode==='city'&&save.step===8&&!inside)&&dist(hero,target)>1.68&&(mode==='event'||dist(hero,target)<120)){
   const p=guide(),dx=p.x-h.x,dy=p.y-h.y,angle=M.atan2(dy+dx,2*(dx-dy));
   const x=W*.5+cos(angle)*119,y=H*.55+sin(angle)*111;
   at(x,y,1,angle);cutout(sun,16,0,-10,-13,-5,0,-10,13);c.restore();
@@ -1189,6 +2001,12 @@ function hud(){
  for(let j=0;j<4;j++){c.rotate(PI/2);poly('#fffae58a',-6,-43,6,-43,0,-51)}
  cel(stickPos.u*42,stickPos.v*42,23,23,paper,2.5);c.restore();
  // Cada slot tem sua própria recarga. É possível trocar sem largar o ataque.
+ if(mode==='race'||inside){
+  if(inside)return;
+  let x=W-101,y=H-99;cel(x,y,61,61,teal,4);label('TURBO',x,y+8,24,ink);
+  if(h.rest>0)ring(x,y,55,scarlet,5,PI*2*h.rest/1.12);
+  zone('dash',x,y,138,138,true);return
+ }
  const mid=W*.5-16;
  for(let i=0;i<3;i++){
   let x=mid+(i-1)*79,y=H-53-(i===h.weapon?6:0),w=weapons[i],chosen=h.weapon===i;
@@ -1231,7 +2049,7 @@ function panel(){
   });
   button('back',x,y+160,239,53,'VOLTAR',scarlet,24,'back')
  }else if(state==='paused'){
-  label('Troque de arma tocando nos ícones.',x,y-81,18,ink);
+  label(mode==='race'?'Passe pelos arcos e use o turbo.':mode==='city'?chapters[save.step][1]:'Troque de arma tocando nos ícones.',x,y-81,18,ink);
   button('resume',x,y-26,301,56,'CONTINUAR',scarlet,24,'play');
   button('settings',x,y+42,301,53,'CONFIGURAÇÕES',sun,21,'gear');
   button('menu',x,y+109,301,51,'MENU INICIAL',teal,20,'back')
@@ -1246,7 +2064,7 @@ function panel(){
   button('menu',x,y+104,257,51,'MENU INICIAL',teal,20,'back')
  }else{
   at(x,y-12,.97);figure({poster:true,face:1,hp:1,hit:state==='dead'?1:0});c.restore();
-  label(caught+' de 3 peixes   •   '+loot+' petiscos   •   '+floor(elapsed)+' s',x,y+17,21,ink);
+  label(mode==='city'?'Retome a missão no último distrito.':caught+' de 3 peixes   •   '+loot+' petiscos   •   '+floor(elapsed)+' s',x,y+17,21,ink);
   button('retry',x,y+64,284,52,state==='won'?'JOGAR DE NOVO':'TENTAR DE NOVO',scarlet,21,'play');
   button('menu',x,y+127,238,48,'MENU INICIAL',teal,19,'back')
  }
@@ -1272,12 +2090,42 @@ function act(id){
   sound(340+i*95,.11,790);return
  }
  if(id!=='quit')sound(460,.14,640);
+ if(id.startsWith('digit')){if(postal.length<7)postal+=id.slice(-1);return}
+ if(id.startsWith('trip')){selectSector=+id.slice(4);return}
+ if(id.startsWith('note')){tune(+id.slice(4));return}
+ if(id.startsWith('circuit')){raceChoice=+id.slice(-1);return}
  switch(id){
+  case 'city':beginCity();break;
+  case 'events':change('events');break;
+  case 'cup':change('cup');break;
+  case 'solo':startRace(1);break;
+  case 'duo':startRace(2);break;
+  case 'second':roundOne=round(race.time*100);startRace(2,true);break;
+  case 'again':startRace(race.players);break;
+  case 'next':dialog.next();break;
+  case 'dismiss':
+   if(state==='address'){openMap();break}
+   if(state==='tune')challenge=null;
+   change(['map','tune'].includes(state)?'play':'intro');break;
+  case 'map':openMap();break;
+  case 'leave':leaveHouse();break;
+  case 'address':postal='';change('address');break;
+  case 'erase':postal=postal.slice(0,-1);break;
+  case 'random':postal=String(1+floor(M.random()*N*N));break;
+  case 'goPostal':{
+   const addr=Number(postal)-1;
+   if(addr>=0&&addr<N*N){let i=addr%N,j=floor(addr/N);goStation(worldRegion(i,j),point(i,j))}
+   break
+  }
+  case 'board':goStation(selectSector);break;
+  case 'objective':goStation(task[0]);break;
+  case 'use':interact();break;
+  case 'explore':change('play');break;
   case 'start':
    reset();filmTime=0;beat=0;tempo=0;
    if(opts.film)change('film');else beginPlay();break;
   case 'skip':beginPlay();break;
-  case 'retry':reset();beginPlay();break;
+  case 'retry':if(mode==='city')goStation(task[0]);else{reset();beginPlay()}break;
   case 'pause':pause();break;
   case 'resume':change(previous);break;
   case 'menu':change('intro');break;
@@ -1290,10 +2138,10 @@ function act(id){
    if(audio)audio.suspend();break
  }
 }
-function point(e){return pos(e.clientX*W/innerWidth,e.clientY*H/innerHeight)}
+function touchPoint(e){return pos(e.clientX*W/innerWidth,e.clientY*H/innerHeight)}
 canvas.oncontextmenu=e=>e.preventDefault();
 canvas.onpointerdown=e=>{
- const {x,y}=point(e);canvas.setPointerCapture(e.pointerId);
+ const {x,y}=touchPoint(e);canvas.setPointerCapture(e.pointerId);
  const zone=zones.find(z=>z.circle?hypot(x-z.x,y-z.y)<=z.w/2:abs(x-z.x)<=z.w/2&&abs(y-z.y)<=z.h/2);
  if(zone){
   if(zone.id==='attack'||zone.id==='dash'){
@@ -1307,7 +2155,7 @@ canvas.onpointerdown=e=>{
 };
 canvas.onpointermove=e=>{
  if(stick&&stick.id===e.pointerId){
-  const p=point(e),x=p.x-stick.x,y=p.y-stick.y,d=max(43,hypot(x,y));
+  const p=touchPoint(e),x=p.x-stick.x,y=p.y-stick.y,d=max(43,hypot(x,y));
   stick.u=x/d;stick.v=y/d
  }
 };
@@ -1317,14 +2165,17 @@ canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{
 onkeydown=e=>{
  if(e.repeat)return;
  if(e.code==='Escape'){
-  if(['settings','confirm'].includes(state))act('back');
+  if(['cup','podium','map','tune','events','address'].includes(state))act('dismiss');
+  else if(['settings','confirm'].includes(state))act('back');
   else if(state==='paused')act('resume');else pause();return
  }
  if(e.code==='Enter'){
-  const cmd={intro:'start',film:'skip',paused:'resume',dead:'retry',won:'retry',closed:'menu'}[state];
+  const cmd={intro:'city',events:'start',story:'next',ending:'explore',cup:'solo',film:'skip',paused:'resume',dead:'retry',won:'retry',closed:'menu'}[state];
   if(cmd)act(cmd);return
  }
  if(state!=='play')return;
+ if(e.code==='KeyF'){interact();return}
+ if(e.code==='KeyM'&&mode==='city'&&!inside){act('map');return}
  if(/^Digit[123]$/.test(e.code))act('slot'+(Number(e.code.at(-1))-1));
  else keys[e.code]=true
 };
@@ -1340,6 +2191,8 @@ function frame(now){
   for(let left=dt;left>0&&state==='play';left-=rate)update(min(rate,left))
  }
  if(state==='intro')marquee();
+ else if(state==='events')eventsPanel();
+ else if(['map','cup','podium','story','tune','ending','address'].includes(state))extraPanel();
  else if(state==='film')cinema();
  else if(state==='play'){scene();hud()}
  else{
@@ -1350,8 +2203,17 @@ function frame(now){
  requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame);
+
+function eventsPanel(){
+ const x=W/2,y=H/2;street(clock*42);box(0,0,W,H,'#12293b82');
+ rect(x-318,y-197,636,396,32,paper,4);
+ titleText('Fuga da Carrocinha',x,y-130,50,sun,560);
+ at(x,y+36,.87);comicVan(0,0,1,clock,false,true);c.restore();
+ label('Roube três peixes, despiste a patrulha e volte à toca.',x,y+85,21,ink);
+ button('start',x+81,y+142,231,54,'JOGAR EVENTO',scarlet,21,'play');button('dismiss',x-140,y+142,150,53,'VOLTAR',teal,20)
+}
 // Confere o HTML publicado sem armazenar credenciais nem interromper partidas.
-const buildId='varda-0.4.0';
+const buildId='varda-0.5.0';
 if(location.protocol==='https:' || location.hostname==='localhost'){
  let checking=false, pending=false;
  function applyUpdate(){
